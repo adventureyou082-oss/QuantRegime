@@ -52,7 +52,10 @@
     "node": ">=22.3"
   },
   "dependencies": {
-    "fancy-canvas": "2.1.0"
+    "@anthropic-ai/sdk": "~0.90.0",
+    "@google/genai": "~1.50.1",
+    "fancy-canvas": "2.1.0",
+    "yahoo-finance2": "~3.14.0"
   },
   "devDependencies": {
     "@juggle/resize-observer": "3.4.0",

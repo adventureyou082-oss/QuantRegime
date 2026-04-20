@@ -42,3 +42,11 @@ tests/e2e/coverage/.gendata
 
 # memleak log output
 tests/e2e/memleaks/.logs/
+
+# local node binary and archive
+node-v22.3.0-darwin-arm64/
+node.tar.gz
+
+# prompt-demo runtime artifacts
+prompt-demo/.env
+prompt-demo/dist/

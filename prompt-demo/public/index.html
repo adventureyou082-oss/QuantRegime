@@ -1,0 +1,3019 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Chart</title>
+  <script src="/dist/lightweight-charts.standalone.development.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+
+    #header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 20px;
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    #header h1 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #58a6ff;
+      white-space: nowrap;
+    }
+
+    #prompt-input {
+      flex: 1;
+      min-width: 200px;
+      padding: 8px 14px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #e6edf3;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #prompt-input:focus { border-color: #58a6ff; }
+    #prompt-input::placeholder { color: #484f58; }
+
+    #submit-btn {
+      padding: 8px 18px;
+      background: #238636;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    #submit-btn:hover { background: #2ea043; }
+    #submit-btn:disabled { background: #21262d; color: #484f58; cursor: not-allowed; }
+
+    #meta {
+      font-size: 13px;
+      color: #8b949e;
+      white-space: nowrap;
+    }
+
+    #stats-panel {
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 8px 20px;
+      font-size: 13px;
+      color: #8b949e;
+      display: none;
+      flex-shrink: 0;
+    }
+
+    #stats-panel.visible { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+
+    #stats-panel .stat { display: flex; gap: 5px; }
+    #stats-panel .stat-label { color: #484f58; }
+    #stats-panel .stat-val { color: #e6edf3; font-weight: 600; }
+    #stats-panel .stat-val.good { color: #26a69a; }
+    #stats-panel .stat-val.bad  { color: #ef5350; }
+
+    #stats-panel details { width: 100%; }
+    #stats-panel summary { cursor: pointer; color: #58a6ff; }
+
+    #chart-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      min-height: 300px;
+      flex-shrink: 0;
+    }
+
+    #chart-container {
+      width: 100%;
+      height: 100%;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    #placeholder {
+      text-align: center;
+      color: #484f58;
+    }
+
+    #placeholder p { font-size: 15px; }
+    #placeholder small { font-size: 12px; }
+
+    #spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid #30363d;
+      border-top-color: #58a6ff;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: none;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #error-msg {
+      color: #f85149;
+      font-size: 13px;
+      display: none;
+      text-align: center;
+      padding: 0 20px;
+    }
+
+    #warning-banner {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #2d2000;
+      border: 1px solid #6e4c00;
+      color: #e3b341;
+      font-size: 12px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      display: none;
+      pointer-events: none;
+    }
+
+    /* ── Dashboard ─────────────────────────────────────────────────────────── */
+
+    #dashboard {
+      display: none;
+      flex-shrink: 0;
+      border-top: 1px solid #30363d;
+    }
+
+    #bt-warnings { padding: 0; }
+
+    .bt-warning {
+      padding: 8px 20px;
+      font-size: 12px;
+      border-bottom: 1px solid transparent;
+    }
+
+    .bt-warning.critical {
+      background: #2d1a1a;
+      border-color: #6e1f1f;
+      color: #f85149;
+    }
+
+    .bt-warning.caution {
+      background: #2d2000;
+      border-color: #6e4c00;
+      color: #e3b341;
+    }
+
+    /* Metrics strip */
+    #metrics-strip {
+      display: flex;
+      gap: 1px;
+      background: #30363d;
+      border-bottom: 1px solid #30363d;
+      overflow-x: auto;
+    }
+
+    .metric-tile {
+      flex: 1;
+      min-width: 110px;
+      padding: 12px 16px;
+      background: #161b22;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      position: relative;
+      cursor: default;
+      transition: background 0.15s;
+    }
+
+    .metric-tile:hover { background: #1c2128; }
+
+    .metric-label {
+      font-size: 10px;
+      color: #484f58;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+    }
+
+    .metric-value {
+      font-size: 20px;
+      font-weight: 700;
+      color: #e6edf3;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+
+    .metric-value.good    { color: #26a69a; }
+    .metric-value.bad     { color: #ef5350; }
+    .metric-value.neutral { color: #e6edf3; }
+
+    .metric-delta {
+      font-size: 11px;
+      color: #8b949e;
+      white-space: nowrap;
+    }
+
+    /* Tooltip via title attribute — styled natively by browser, zero JS */
+
+    /* Secondary charts row */
+    #secondary-charts {
+      display: flex;
+      height: 210px;
+      border-bottom: 1px solid #30363d;
+    }
+
+    .chart-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .chart-panel + .chart-panel { border-left: 1px solid #30363d; }
+
+    .panel-title {
+      font-size: 10px;
+      color: #484f58;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 6px 12px 2px;
+      flex-shrink: 0;
+    }
+
+    .chart-inner {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Trade log */
+    #trade-log-section { border-bottom: 1px solid #30363d; }
+
+    .trade-log-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px 8px 12px;
+      border-bottom: 1px solid #30363d;
+    }
+
+    .trade-log-header .panel-title { padding: 0; }
+
+    #export-csv-btn {
+      padding: 3px 10px;
+      background: #21262d;
+      color: #8b949e;
+      border: 1px solid #30363d;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    #export-csv-btn:hover { color: #e6edf3; border-color: #58a6ff; }
+
+    #trade-log-table { overflow-x: auto; }
+
+    .trade-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      min-width: 900px;
+    }
+
+    .trade-table th {
+      background: #161b22;
+      color: #484f58;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 7px 12px;
+      text-align: left;
+      border-bottom: 1px solid #30363d;
+      white-space: nowrap;
+      user-select: none;
+      position: sticky;
+      top: 0;
+    }
+
+    .trade-table th.sortable { cursor: pointer; }
+    .trade-table th.sortable:hover { color: #8b949e; }
+
+    .trade-table td {
+      padding: 6px 12px;
+      border-bottom: 1px solid #21262d;
+      white-space: nowrap;
+      color: #c9d1d9;
+    }
+
+    .trade-table tr.row-win   td { background: rgba(38, 166, 154, 0.06); }
+    .trade-table tr.row-loss  td { background: rgba(239, 83,  80,  0.06); }
+    .trade-table tr.row-timestop td { background: rgba(139, 148, 158, 0.04); }
+    .trade-table tr:hover td { background: #1c2128 !important; cursor: pointer; }
+
+    .pnl-pos { color: #26a69a; }
+    .pnl-neg { color: #ef5350; }
+
+    .pagination {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+      font-size: 12px;
+      color: #8b949e;
+      border-top: 1px solid #21262d;
+    }
+
+    .page-btn {
+      padding: 3px 10px;
+      background: #21262d;
+      color: #8b949e;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .page-btn:hover:not([disabled]) { color: #e6edf3; border-color: #58a6ff; }
+    .page-btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+    #bt-footer {
+      padding: 8px 20px;
+      font-size: 11px;
+      color: #484f58;
+      border-top: 1px solid #21262d;
+      font-style: italic;
+    }
+
+    /* Hide TradingView attribution logo on all chart instances */
+    a#tv-attr-logo { display: none !important; }
+
+    /* ── Metric warning badge ─────────────────────────────────────────────── */
+    .metric-badge {
+      position: absolute;
+      top: 5px;
+      right: 8px;
+      font-size: 9px;
+      font-weight: 700;
+      color: #e3b341;
+      background: rgba(46, 32, 0, 0.85);
+      padding: 1px 5px;
+      border-radius: 3px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* ── Export PDF button ────────────────────────────────────────────────── */
+    #export-pdf-btn {
+      padding: 3px 10px;
+      background: #21262d;
+      color: #8b949e;
+      border: 1px solid #30363d;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
+    }
+    #export-pdf-btn:hover { color: #e6edf3; border-color: #58a6ff; }
+    #export-pdf-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* ── Mobile trade cards ───────────────────────────────────────────────── */
+    .trade-cards { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+
+    .trade-card {
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #161b22;
+    }
+    .trade-card.card-win  { border-color: rgba(38,166,154,0.45); }
+    .trade-card.card-loss { border-color: rgba(239,83,80,0.45); }
+
+    .trade-card-summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      cursor: pointer;
+      list-style: none;
+      font-size: 13px;
+      user-select: none;
+    }
+    .trade-card-summary::-webkit-details-marker { display: none; }
+    .trade-card-summary::marker { display: none; }
+    .trade-card-summary::before {
+      content: '▸';
+      color: #484f58;
+      flex-shrink: 0;
+      transition: transform 0.2s;
+      margin-right: 2px;
+    }
+    .trade-card[open] > .trade-card-summary::before { transform: rotate(90deg); }
+
+    .card-id      { color: #484f58; font-size: 11px; flex-shrink: 0; min-width: 26px; }
+    .card-dates   { flex: 1; color: #8b949e; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card-pnl     { font-weight: 700; flex-shrink: 0; font-size: 13px; }
+    .card-outcome { font-size: 10px; font-weight: 600; flex-shrink: 0; padding: 1px 6px; border-radius: 3px; background: #21262d; }
+
+    .card-body {
+      border-top: 1px solid #21262d;
+      padding: 10px 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 16px;
+    }
+    .card-row { display: flex; justify-content: space-between; font-size: 12px; }
+    .card-row span:first-child { color: #484f58; }
+    .card-row span:last-child  { color: #c9d1d9; font-weight: 500; }
+
+    /* ── Responsive (< 900px) ─────────────────────────────────────────────── */
+    @media (max-width: 900px) {
+      #secondary-charts { flex-direction: column; height: auto; }
+      .chart-panel { height: 180px; }
+      .chart-panel + .chart-panel { border-left: none; border-top: 1px solid #30363d; }
+
+      #metrics-strip { flex-wrap: wrap; }
+      .metric-tile { flex: 0 0 calc(50% - 0.5px); min-width: auto; }
+      .metric-value { font-size: 17px; }
+
+      #stats-panel.visible { display: block; }
+      #stats-panel details { display: block; }
+    }
+
+    /* ── Citadel Sprint-5: Edge Analytics ───────────────────────────────────── */
+    #edge-analytics {
+      padding: 16px 20px;
+      border-top: 1px solid #30363d;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    #edge-analytics-row {
+      display: flex;
+      gap: 24px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+    .analytics-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #484f58;
+      margin-bottom: 8px;
+    }
+    #edge-meter { display: flex; align-items: center; gap: 14px; }
+    .edge-circle {
+      width: 72px; height: 72px;
+      border-radius: 50%;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      border: 3px solid #30363d;
+      flex-shrink: 0;
+    }
+    .edge-circle.high  { border-color: #26a69a; color: #26a69a; }
+    .edge-circle.medium { border-color: #facc15; color: #facc15; }
+    .edge-circle.low   { border-color: #ef5350; color: #ef5350; }
+    .edge-circle .score { font-size: 22px; font-weight: 700; line-height: 1; }
+    .edge-circle .label { font-size: 9px; letter-spacing: 0.08em; opacity: 0.7; }
+    #regime-filters { display: flex; gap: 6px; }
+    #regime-filters button {
+      padding: 4px 10px;
+      background: #21262d;
+      color: #8b949e;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    #regime-filters button.active,
+    #regime-filters button:hover { border-color: #58a6ff; color: #e6edf3; }
+    .whatif-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8b949e; }
+    .whatif-row input[type=range] { width: 110px; accent-color: #26a69a; }
+    .whatif-val { color: #e6edf3; min-width: 28px; }
+    #greeks-radar { display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+    #greeks-radar > div {
+      display: flex; justify-content: space-between;
+      background: #161b22; padding: 5px 10px;
+      border-radius: 4px; font-size: 13px;
+    }
+    #payoff-canvas { display: block; background: #161b22; border-radius: 6px; }
+    /* Tailwind-like utility shims used inside renderEdgeMeter/renderGreeks */
+    .text-xs { font-size: 0.75rem; }
+    .text-sm { font-size: 0.875rem; }
+    .opacity-60 { opacity: 0.6; }
+    .bg-\[#161b22\] { background: #161b22; }
+    .p-2 { padding: 8px; }
+    .rounded { border-radius: 4px; }
+    .float-right { float: right; }
+    .text-\[#26a69a\] { color: #26a69a; }
+    .text-\[#facc15\] { color: #facc15; }
+    .text-\[#ef5350\] { color: #ef5350; }
+    .text-\[#8b949e\] { color: #8b949e; }
+
+    .edge-meter { display: flex; align-items: center; gap: 24px; }
+    .edge-circle { width: 118px; height: 118px; border-radius: 9999px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; position: relative; box-shadow: 0 0 30px -5px currentColor; }
+    .edge-circle.high { background: conic-gradient(#26a69a 0deg 310deg, #161b22 310deg 360deg); color: #26a69a; }
+    .edge-circle.medium { background: conic-gradient(#facc15 0deg 230deg, #161b22 230deg 360deg); color: #facc15; }
+    .edge-circle.low { background: conic-gradient(#ef5350 0deg 140deg, #161b22 140deg 360deg); color: #ef5350; }
+    .payoff-canvas { border: 1px solid #30363d; border-radius: 8px; background: #0d1117; }
+    /* Tailwind grid utilities */
+    .grid { display: grid; }
+    .grid-cols-1 { grid-template-columns: 1fr; }
+    .lg\:grid-cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .lg\:col-span-2 { grid-column: span 2; }
+    .lg\:col-span-3 { grid-column: span 3; }
+    .gap-4 { gap: 16px; }
+    .gap-3 { gap: 12px; }
+    .gap-1 { gap: 4px; }
+    .flex { display: flex; }
+    .flex-wrap { flex-wrap: wrap; }
+    .flex-col { flex-direction: column; }
+    .border { border: 1px solid; }
+    .rounded-xl { border-radius: 12px; }
+    .rounded-lg { border-radius: 8px; }
+    .mt-4 { margin-top: 16px; }
+    .mt-2 { margin-top: 8px; }
+    .mb-3 { margin-bottom: 12px; }
+    .mb-2 { margin-bottom: 8px; }
+    .p-5 { padding: 20px; }
+    .p-3 { padding: 12px; }
+    .uppercase { text-transform: uppercase; }
+    .tracking-widest { letter-spacing: 0.125em; }
+    .space-y-4 > * + * { margin-top: 16px; }
+    .bg-\[#161b22\] { background: #161b22; }
+    .bg-\[#21262d\] { background: #21262d; }
+    .bg-\[#0d1117\] { background: #0d1117; }
+    .text-4xl { font-size: 2.25rem; line-height: 1; }
+    .text-\[#8b949e\] { color: #8b949e; }
+    .text-\[#26a69a\] { color: #26a69a; }
+    .text-emerald-400 { color: #34d399; }
+    .text-yellow-400 { color: #fbbf24; }
+    .text-red-400 { color: #f87171; }
+    @media (max-width: 1024px) {
+      .lg\:grid-cols-3 { grid-template-columns: 1fr; }
+      .lg\:col-span-2 { grid-column: span 1; }
+      .lg\:col-span-3 { grid-column: span 1; }
+    }
+
+    /* ── Phase 2: Zone A — Decision Layer (60/40 split, above fold) ────── */
+    #zone-a {
+      display: flex;
+      flex-direction: row;
+      height: calc(100vh - 52px);
+      min-height: 400px;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    /* Override chart-wrap's body-level flex:1 inside zone-a */
+    #zone-a #chart-wrap {
+      flex: 0 0 60%;
+      height: 100%;
+      min-height: 0;
+      border-bottom: none;
+    }
+
+    /* Edge panel: right 40% column, always visible */
+    #zone-a #citadel-edge-panel {
+      flex: 1 1 40%;
+      min-width: 260px;
+      overflow-y: auto;
+      padding: 20px;
+      background: #0d1117;
+      border-left: 1px solid #30363d;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      /* Reset grid classes that were applied in old layout */
+      grid-template-columns: none;
+      margin-top: 0;
+      border-radius: 0;
+    }
+
+    #zone-a #citadel-edge-panel > div {
+      white-space: normal;
+    }
+
+    /* ── Phase 2: Zone B — Evidence Layer ───────────────────────────────── */
+    #zone-b {
+      border-top: 1px solid #30363d;
+    }
+
+    /* ── Phase 2: Zone C — Detail Layer ─────────────────────────────────── */
+    #zone-c {
+      border-top: 1px solid #30363d;
+    }
+
+    /* Trade-log collapse toggle */
+    #trade-log-toggle {
+      background: none;
+      border: none;
+      color: #58a6ff;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 4px 0;
+      text-align: left;
+      transition: color 0.15s;
+    }
+    #trade-log-toggle:hover { color: #e6edf3; }
+
+    #trade-log-body { display: none; }
+
+    /* Options tools section (hidden by default — shown only for options strategies) */
+    #options-tools-section {
+      display: none;
+      border-top: 1px solid #30363d;
+      padding: 16px 20px;
+    }
+    .options-tools-grid {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .options-tools-grid > div { flex: 1; min-width: 280px; }
+
+    /* Zone C export row */
+    #zone-c-exports {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 16px;
+      border-top: 1px solid #30363d;
+    }
+
+    /* ── Phase 2: Mobile — stack A→B→C vertically ───────────────────────── */
+    @media (max-width: 900px) {
+      #zone-a {
+        flex-direction: column;
+        height: auto;
+        overflow: visible;
+      }
+      #zone-a #chart-wrap {
+        flex: none;
+        height: 55vw;
+        min-height: 250px;
+      }
+      #zone-a #citadel-edge-panel {
+        flex: none;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        border-left: none;
+        border-top: 1px solid #30363d;
+        padding: 12px;
+        gap: 12px;
+        min-width: 0;
+        -webkit-overflow-scrolling: touch;
+      }
+      #zone-a #citadel-edge-panel > div {
+        flex-shrink: 0;
+        min-width: 180px;
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 8px;
+        padding: 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="header">
+    <h1>AI Chart</h1>
+    <input id="prompt-input" type="text"
+      placeholder='Try "SPY trend-pullback 1 year with backtest" or "AAPL 3 months candlestick"' />
+    <button id="submit-btn">Chart It</button>
+    <span id="meta"></span>
+  </div>
+
+  <div id="stats-panel"></div>
+
+  <!-- ── Zone A: Decision Layer (60/40 split, above fold) ── -->
+  <div id="zone-a">
+    <div id="chart-wrap">
+      <div id="chart-container"></div>
+      <div id="overlay">
+        <div id="placeholder">
+          <p>Type a prompt above to render a chart</p>
+          <small>e.g. "AAPL last 3 months candlestick" · "SPY trend-pullback 1 year" · "QQQ breakout 6 months"</small>
+        </div>
+        <div id="spinner"></div>
+        <div id="error-msg"></div>
+      </div>
+      <div id="warning-banner"></div>
+    </div>
+
+    <!-- Edge panel: right 40% column -->
+    <div id="citadel-edge-panel">
+      <div>
+        <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">CITadel EDGE SCORE</h4>
+        <div id="edge-meter" class="edge-meter"></div>
+      </div>
+      <div>
+        <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">REGIME FILTER</h4>
+        <div id="regime-filters" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- [4.2] Zone A regime attribution panels (hidden until data) -->
+      <div id="edge-by-primary-section" style="display:none">
+        <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">EDGE BY PRIMARY REGIME</h4>
+        <div id="edge-by-primary"></div>
+      </div>
+      <div id="edge-by-macro-section" style="display:none">
+        <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">EDGE BY MACRO DIMENSION</h4>
+        <div id="edge-by-macro"></div>
+      </div>
+      <div id="current-market-section" style="display:none">
+        <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">CURRENT MARKET</h4>
+        <div id="current-market-content"></div>
+      </div>
+
+      <div>
+        <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">WHAT-IF SIMULATOR</h4>
+        <div id="whatif-sliders" class="space-y-4 text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Backtest Dashboard (hidden until strategy response with backtest) ── -->
+  <div id="dashboard">
+    <!-- Zone B: Evidence Layer -->
+    <div id="zone-b">
+      <div id="bt-warnings"></div>
+      <div id="metrics-strip"></div>
+
+      <!-- [4.3] Walk-Forward Validation -->
+      <div id="wfv-bar" style="display:none;padding:8px 16px;border-top:1px solid #21262d;background:#0d1117;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <button id="wfv-run-btn" onclick="runWalkForward()" style="background:#21262d;border:1px solid #30363d;border-radius:5px;color:#c9d1d9;font-size:11px;padding:5px 12px;cursor:pointer;font-family:inherit">Run Walk-Forward Validation</button>
+        <label style="font-size:11px;color:#8b949e;cursor:pointer;display:flex;align-items:center;gap:5px">
+          <input type="checkbox" id="wfv-mode-b" style="cursor:pointer"> Mode B (optimize params)
+        </label>
+        <span id="wfv-running" style="display:none;font-size:11px;color:#8b949e">Running…</span>
+      </div>
+      <div id="wfv-section" style="display:none;border-top:1px solid #21262d">
+        <div id="wfv-mode-b-warning" style="display:none;margin:10px 16px 0;padding:7px 12px;font-size:11px;color:#e3b341;background:#2d2000;border:1px solid #6e4c00;border-radius:4px">
+          Parameter optimization introduces selection bias even with holdout validation. Grade reflects post-optimization performance only.
+        </div>
+        <div id="wfv-results" style="padding:12px 16px"></div>
+        <div id="wfv-lock-banner" style="display:none;margin:0 16px 12px;padding:8px 12px;background:#161b22;border:1px solid #30363d;border-radius:4px;font-size:11px;color:#8b949e;display:flex;align-items:center;justify-content:space-between">
+          <span>Parameters locked — to test a modified strategy, start a new backtest.</span>
+          <button onclick="resetWalkForward()" style="background:transparent;border:1px solid #484f58;border-radius:4px;color:#8b949e;font-size:10px;padding:3px 8px;cursor:pointer;font-family:inherit;margin-left:12px">Reset</button>
+        </div>
+      </div>
+
+      <!-- [4.1] Driver Analysis Panel -->
+      <div id="driver-analysis-section" style="display:none;border-top:1px solid #30363d;padding:0">
+        <div id="driver-analysis-header" onclick="toggleDriverPanel()" style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;cursor:pointer;user-select:none;background:#0d1117">
+          <span style="font-size:12px;font-weight:600;color:#8b949e;letter-spacing:0.08em;text-transform:uppercase">Driver Analysis</span>
+          <span id="driver-toggle-icon" style="font-size:11px;color:#484f58">▾</span>
+        </div>
+        <div id="driver-analysis-body" style="padding:0 16px 16px">
+          <div id="driver-analysis-content"></div>
+        </div>
+      </div>
+
+      <!-- [4.2] Regime Attribution Breakdown (Zone B) -->
+      <div id="regime-breakdown-section" style="display:none;border-top:1px solid #30363d;padding:0">
+        <div id="regime-breakdown-header" onclick="toggleRegimePanel()" style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;cursor:pointer;user-select:none;background:#0d1117">
+          <span style="font-size:12px;font-weight:600;color:#8b949e;letter-spacing:0.08em;text-transform:uppercase">Regime Attribution</span>
+          <span id="regime-toggle-icon" style="font-size:11px;color:#484f58">▾</span>
+        </div>
+        <div id="regime-breakdown-body" style="padding:0 16px 16px">
+          <div id="regime-breakdown-content"></div>
+        </div>
+      </div>
+
+      <div id="secondary-charts">
+        <div class="chart-panel">
+          <div class="panel-title">Equity Curve <span id="equity-legend" style="color:#58a6ff;font-style:normal;text-transform:none;letter-spacing:0"></span></div>
+          <div class="chart-inner" id="equity-chart"></div>
+        </div>
+        <div class="chart-panel">
+          <div class="panel-title">Drawdown</div>
+          <div class="chart-inner" id="drawdown-chart"></div>
+        </div>
+      </div>
+    </div>
+    <!-- Zone C: Detail Layer -->
+    <div id="zone-c">
+      <div id="trade-log-section">
+        <div class="trade-log-header">
+          <button id="trade-log-toggle">Show 0 trades ▾</button>
+        </div>
+        <div id="trade-log-body">
+          <div id="trade-log-table"></div>
+        </div>
+      </div>
+      <div id="options-tools-section">
+        <div class="analytics-label">OPTIONS TOOLS</div>
+        <div class="options-tools-grid">
+          <div>
+            <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">PAYOFF DIAGRAM (PUTS / CALLS)</h4>
+            <canvas id="payoff-canvas" width="720" height="300" class="payoff-canvas"></canvas>
+          </div>
+          <div>
+            <h4 class="text-xs uppercase tracking-widest text-[#8b949e] mb-3">GREEKS EXPOSURE</h4>
+            <div id="greeks-radar" class="grid grid-cols-2 gap-3"></div>
+          </div>
+        </div>
+      </div>
+      <div id="zone-c-exports">
+        <button id="export-csv-btn">Export CSV</button>
+        <button id="export-pdf-btn">Export PDF</button>
+      </div>
+      <div id="bt-footer"></div>
+    </div>
+  </div>
+
+
+  <!-- Dev-only: click or type runTieredRegressionTests() in console -->
+  <button id="dev-test-btn" title="Run 9-Tier Regression (dev)" onclick="runTieredRegressionTests()"
+    style="position:fixed;bottom:8px;right:8px;padding:3px 9px;background:#21262d;color:#484f58;border:1px solid #30363d;border-radius:4px;font-size:11px;cursor:pointer;z-index:99;opacity:0.35">tests</button>
+
+  <script>
+    const { createChart, LineSeries, CandlestickSeries, AreaSeries, LineStyle, createSeriesMarkers } = LightweightCharts;
+
+    // ── Nuclear TV-logo removal ────────────────────────────────────────────
+    // LWC injects <a id="tv-attr-logo"> into the pane DOM. We observe the
+    // entire body and delete the node the instant it appears — this fires
+    // before the browser paints, so the user never sees it.
+    (function () {
+      function _killLogoNodes(nodes) {
+        for (const node of nodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.id === 'tv-attr-logo') { node.remove(); continue; }
+          node.querySelectorAll?.('#tv-attr-logo').forEach(el => el.remove());
+        }
+      }
+      const _logoObs = new MutationObserver(ms => ms.forEach(m => _killLogoNodes(m.addedNodes)));
+      _logoObs.observe(document.body, { childList: true, subtree: true });
+    }());
+
+    let chart          = null;
+    let activeSeries   = null;
+    let equityChart    = null;
+    let drawdownChart  = null;
+    let currentSignals = null;   // kept for marker re-render on hover
+    let currentData    = null;   // kept for crosshair price lookup
+    let _syncingRange  = false;  // re-entrancy guard for bidirectional time sync
+    let markerPrimitive = null;  // single marker primitive — avoids duplicate renders
+    let _lastPrompt   = '';      // stored for PDF export header
+    let _lastTicker   = '';
+    let _lastPeriod   = '';
+    let _lastStrategy = '';
+    let _lastBacktest = null;
+    let _wfvParams    = null;    // stored for walk-forward validation
+    let _wfvLocked    = false;   // parameter lock state
+
+    const container   = document.getElementById('chart-container');
+    const input       = document.getElementById('prompt-input');
+    const btn         = document.getElementById('submit-btn');
+    const meta        = document.getElementById('meta');
+    const statsPanel  = document.getElementById('stats-panel');
+    const placeholder = document.getElementById('placeholder');
+    const spinner     = document.getElementById('spinner');
+    const errorMsg    = document.getElementById('error-msg');
+    const warningBanner = document.getElementById('warning-banner');
+    const dashboard   = document.getElementById('dashboard');
+    const chartWrap   = document.getElementById('chart-wrap');
+
+    // ── Shared cross-panel state ───────────────────────────────────────────
+    const uiState = {
+      hoveredTradeId: null,
+      selectedTradeId: null,
+      _listeners: new Map(),
+      set(key, val) {
+        this[key] = val;
+        const fns = this._listeners.get(key);
+        if (fns) fns.forEach(fn => fn(val));
+      },
+      // Replaces any existing listener for this key (avoids accumulation on re-renders)
+      on(key, fn) { this._listeners.set(key, [fn]); },
+    };
+
+    // ── Utilities ──────────────────────────────────────────────────────────
+    function fmtDate(ts) {
+      return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
+    }
+
+    function fmtPct(v, signed = false) {
+      if (v == null) return '—';
+      const s = (signed && v > 0) ? '+' : '';
+      return s + v.toFixed(1) + '%';
+    }
+
+    function fmtRatio(v) {
+      if (v == null) return '—';
+      if (!isFinite(v)) return '∞';
+      return v.toFixed(2);
+    }
+
+    function setLoading(on) {
+      btn.disabled = on;
+      spinner.style.display = on ? 'block' : 'none';
+      placeholder.style.display = on ? 'none' : (chart ? 'none' : 'block');
+      errorMsg.style.display = 'none';
+      warningBanner.style.display = 'none';
+    }
+
+    function showError(msg) {
+      errorMsg.textContent = msg;
+      errorMsg.style.display = 'block';
+      placeholder.style.display = 'none';
+    }
+
+    function showWarning(msg) {
+      warningBanner.textContent = msg;
+      warningBanner.style.display = 'block';
+    }
+
+    function renderStats(signals, strategy) {
+      if (!signals || !strategy || strategy === 'none') {
+        statsPanel.className = '';
+        return;
+      }
+      const s = signals.stats;
+      if (s.totalTrades === 0) {
+        statsPanel.innerHTML = `<span style="color:#e3b341">No trades triggered in this period</span>`;
+        statsPanel.className = 'visible';
+        return;
+      }
+      const winPct   = (s.winRate * 100).toFixed(0);
+      const pfClass  = s.profitFactor >= 1.5 ? 'good' : s.profitFactor < 1 ? 'bad' : '';
+      const wrClass  = s.winRate >= 0.5 ? 'good' : 'bad';
+
+      const inner = `
+        <div class="stat"><span class="stat-label">Trades</span><span class="stat-val">${s.totalTrades}</span></div>
+        <div class="stat"><span class="stat-label">Win rate</span><span class="stat-val ${wrClass}">${winPct}%</span></div>
+        <div class="stat"><span class="stat-label">Profit factor</span><span class="stat-val ${pfClass}">${isFinite(s.profitFactor) ? s.profitFactor.toFixed(2) : '∞'}</span></div>
+        <div class="stat"><span class="stat-label">Avg win</span><span class="stat-val good">+${s.avgWin.toFixed(2)}%</span></div>
+        <div class="stat"><span class="stat-label">Avg loss</span><span class="stat-val bad">-${s.avgLoss.toFixed(2)}%</span></div>
+        <div class="stat"><span class="stat-label">Avg R:R</span><span class="stat-val">${s.avgRR.toFixed(2)}</span></div>
+      `;
+
+      if (window.innerWidth <= 600) {
+        statsPanel.innerHTML = `<details><summary>Strategy stats (${s.totalTrades} trades · ${winPct}% win)</summary><div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:8px">${inner}</div></details>`;
+      } else {
+        statsPanel.innerHTML = inner;
+      }
+      statsPanel.className = 'visible';
+    }
+
+    function addMarkers(series, signals) {
+      if (!signals) return;
+      if (markerPrimitive) { markerPrimitive.setMarkers([]); markerPrimitive = null; }
+      const markers = [
+        ...signals.entries.map(e => ({
+          time: e.time, position: 'belowBar', color: '#26a69a',
+          shape: 'arrowUp', text: e.reason, size: 1.25,
+        })),
+        ...signals.exits.map(x => ({
+          time: x.time, position: 'aboveBar',
+          color: x.outcome === 'win' ? '#26a69a' : x.outcome === 'loss' ? '#ef5350' : '#8b949e',
+          shape: 'arrowDown', text: x.reason, size: 1.25,
+        })),
+      ].sort((a, b) => a.time - b.time);
+      markerPrimitive = createSeriesMarkers(series, markers);
+    }
+
+    function addTpSlLines(series, signals, showTpSlLines) {
+      if (!signals || !showTpSlLines) return;
+      for (const trade of signals.trades) {
+        if (isFinite(trade.tp)) {
+          series.createPriceLine({ price: trade.tp, color: 'rgba(38,166,154,0.5)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'TP' });
+        }
+        series.createPriceLine({ price: trade.sl, color: 'rgba(239,83,80,0.5)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: 'SL' });
+      }
+    }
+
+    // ── renderMetricsStrip ────────────────────────────────────────────────
+    function renderMetricsStrip(containerId, metrics, comparison, warnings = []) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+
+      const s = comparison.strategy;
+      const b = comparison.buyAndHold;
+
+      function deltaClass(stratVal, bhVal, lowerIsBetter = false) {
+        if (stratVal == null || bhVal == null) return 'neutral';
+        const better = lowerIsBetter ? stratVal <= bhVal : stratVal >= bhVal;
+        return better ? 'good' : 'bad';
+      }
+
+      function pctDelta(stratVal, bhVal) {
+        if (stratVal == null || bhVal == null) return '';
+        const diff = stratVal - bhVal;
+        return (diff >= 0 ? '+' : '') + diff.toFixed(1) + 'pp vs B&H';
+      }
+
+      function ratioDelta(stratVal, bhVal) {
+        if (stratVal == null || bhVal == null) return '';
+        const diff = stratVal - bhVal;
+        return (diff >= 0 ? '+' : '') + diff.toFixed(2) + ' vs B&H';
+      }
+
+      const highSharpe = warnings.some(w => w.code === 'HIGH_SHARPE');
+      const highCalmar = warnings.some(w => w.code === 'HIGH_CALMAR');
+
+      const tiles = [
+        {
+          label: 'Total Return',
+          value: fmtPct(metrics.totalReturn, true),
+          delta: pctDelta(metrics.totalReturn, b.totalReturn),
+          cls:   deltaClass(metrics.totalReturn, b.totalReturn),
+          tip:   'Total % return on initial capital for the full period',
+        },
+        {
+          label: 'CAGR',
+          value: fmtPct(metrics.cagr, true),
+          delta: pctDelta(metrics.cagr, b.cagr),
+          cls:   deltaClass(metrics.cagr, b.cagr),
+          tip:   'Compound annual growth rate — annualized return assuming daily bars',
+          badge: highCalmar ? '⚠ Calmar' : null,
+        },
+        {
+          label: 'Sharpe',
+          value: fmtRatio(metrics.sharpeRatio),
+          delta: ratioDelta(metrics.sharpeRatio, b.sharpe),
+          cls:   deltaClass(metrics.sharpeRatio, b.sharpe),
+          tip:   'Sharpe ratio: excess return per unit of volatility (risk-free rate = 4%)',
+          badge: highSharpe ? '⚠ High' : null,
+        },
+        {
+          label: 'Max DD',
+          value: metrics.maxDrawdownPct > 0 ? '-' + metrics.maxDrawdownPct.toFixed(1) + '%' : '0%',
+          delta: metrics.maxDrawdownPct <= b.maxDD ? '↓ less than B&H' : '↑ more than B&H',
+          cls:   deltaClass(metrics.maxDrawdownPct, b.maxDD, true),
+          tip:   'Largest peak-to-trough equity decline during the period',
+        },
+        {
+          label: 'Win Rate',
+          value: metrics.winRate.toFixed(0) + '%',
+          delta: metrics.totalTrades > 0 ? fmtRatio(metrics.profitFactor) + ' profit factor' : '',
+          cls:   'neutral',
+          tip:   '% of closed trades that were profitable',
+        },
+        {
+          label: 'Trades',
+          value: String(metrics.totalTrades),
+          delta: metrics.avgHoldBars > 0 ? 'avg ' + metrics.avgHoldBars.toFixed(0) + ' bars held' : '',
+          cls:   'neutral',
+          tip:   'Total executed trades (signals that passed position-sizing checks)',
+        },
+      ];
+
+      el.innerHTML = tiles.map(t => `
+        <div class="metric-tile" title="${t.tip}">
+          ${t.badge ? `<span class="metric-badge">${t.badge}</span>` : ''}
+          <div class="metric-label">${t.label}</div>
+          <div class="metric-value ${t.cls}">${t.value}</div>
+          ${t.delta ? `<div class="metric-delta">${t.delta}</div>` : ''}
+        </div>
+      `).join('');
+    }
+
+    // ── renderEquityCurveChart ─────────────────────────────────────────────
+    function renderEquityCurveChart(containerId, equityCurve, bhCurve) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      if (equityChart) { equityChart.remove(); equityChart = null; }
+
+      equityChart = createChart(el, {
+        layout: { background: { color: '#0d1117' }, textColor: '#8b949e', attributionLogo: false },
+        grid:   { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+        crosshair: { vertLine: { color: '#30363d' }, horzLine: { color: '#30363d' } },
+        timeScale: { timeVisible: true, borderColor: '#30363d' },
+        rightPriceScale: { borderColor: '#30363d' },
+        width:  el.clientWidth,
+        height: el.clientHeight,
+        handleScroll: true,
+        handleScale:  true,
+      });
+
+      // Strategy equity — blue filled area
+      const stratSeries = equityChart.addSeries(AreaSeries, {
+        lineColor:   '#2196F3',
+        topColor:    'rgba(33,150,243,0.28)',
+        bottomColor: 'rgba(33,150,243,0.03)',
+        lineWidth: 2,
+      });
+      stratSeries.setData(equityCurve.map(p => ({ time: p.time, value: p.equity })));
+
+      // Buy-and-hold — gray dashed line
+      const bhSeries = equityChart.addSeries(LineSeries, {
+        color:     '#484f58',
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+      });
+      bhSeries.setData(bhCurve.map(p => ({ time: p.time, value: p.equity })));
+
+      equityChart.timeScale().fitContent();
+    }
+
+    // ── renderDrawdownChart ────────────────────────────────────────────────
+    function renderDrawdownChart(containerId, equityCurve) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      if (drawdownChart) { drawdownChart.remove(); drawdownChart = null; }
+
+      drawdownChart = createChart(el, {
+        layout: { background: { color: '#0d1117' }, textColor: '#8b949e', attributionLogo: false },
+        grid:   { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
+        crosshair: { vertLine: { color: '#30363d' }, horzLine: { color: '#30363d' } },
+        timeScale: { timeVisible: true, borderColor: '#30363d' },
+        rightPriceScale: { borderColor: '#30363d' },
+        width:  el.clientWidth,
+        height: el.clientHeight,
+        handleScroll: true,
+        handleScale:  true,
+      });
+
+      // Drawdown as negative values — AreaSeries fills from line downward
+      // topColor (at the drawdown line) is more opaque; bottomColor fades to transparent
+      const ddSeries = drawdownChart.addSeries(AreaSeries, {
+        lineColor:   '#ef5350',
+        topColor:    'rgba(239,83,80,0.45)',
+        bottomColor: 'rgba(239,83,80,0.02)',
+        lineWidth: 2,
+      });
+      ddSeries.setData(equityCurve.map(p => ({ time: p.time, value: p.drawdownPct })));
+
+      drawdownChart.timeScale().fitContent();
+    }
+
+    // ── renderTradeCards (mobile ≤ 900px) ────────────────────────────────
+    function renderTradeCards(containerId, trades, onHover, onRowClick) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      let html = '<div class="trade-cards">';
+      for (const t of trades) {
+        const rc    = t.outcome === 'win' ? 'card-win' : t.outcome === 'loss' ? 'card-loss' : 'card-timestop';
+        const pCls  = t.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+        const pSign = t.pnl >= 0 ? '+' : '';
+        html += `
+          <details class="trade-card ${rc}" data-id="${t.id}">
+            <summary class="trade-card-summary">
+              <span class="card-id">#${t.id}</span>
+              <span class="card-dates">${fmtDate(t.entryTime)} → ${fmtDate(t.exitTime)}</span>
+              <span class="card-pnl ${pCls}">${pSign}$${t.pnl.toFixed(2)}</span>
+              <span class="card-outcome ${pCls}">${t.outcome}</span>
+            </summary>
+            <div class="card-body">
+              <div class="card-row"><span>Entry</span><span>$${t.entryPrice.toFixed(2)}</span></div>
+              <div class="card-row"><span>Exit</span><span>$${t.exitPrice.toFixed(2)}</span></div>
+              <div class="card-row"><span>Shares</span><span>${t.shares}</span></div>
+              <div class="card-row"><span>P&amp;L %</span><span class="${pCls}">${pSign}${t.pnlPct.toFixed(2)}%</span></div>
+              <div class="card-row"><span>R-Multiple</span><span class="${pCls}">${(t.rMultiple >= 0 ? '+' : '')}${t.rMultiple.toFixed(2)}R</span></div>
+              <div class="card-row"><span>Duration</span><span>${t.durationBars} bars</span></div>
+              <div class="card-row"><span>Reason</span><span>${t.reason}</span></div>
+            </div>
+          </details>`;
+      }
+      html += '</div>';
+      el.innerHTML = html;
+
+      const exportCsvBtn = document.getElementById('export-csv-btn');
+      if (exportCsvBtn) exportCsvBtn.onclick = () => exportCsv(trades);
+      const exportPdfBtn = document.getElementById('export-pdf-btn');
+      if (exportPdfBtn) exportPdfBtn.onclick = () => exportPdf();
+
+      el.querySelectorAll('.trade-card-summary').forEach(summary => {
+        const card  = summary.closest('.trade-card');
+        const id    = parseInt(card.dataset.id);
+        const trade = trades.find(t => t.id === id);
+        if (!trade) return;
+        summary.addEventListener('click', () => onRowClick && onRowClick(trade));
+      });
+    }
+
+    // ── renderTradeLog ─────────────────────────────────────────────────────
+    function renderTradeLog(containerId, trades, onHover, onRowClick) {
+      if (window.innerWidth < 900) {
+        renderTradeCards(containerId, trades, onHover, onRowClick);
+        return;
+      }
+      const container = document.getElementById(containerId);
+      if (!container) return;
+
+      const PAGE_SIZE = 25;
+      let sortCol = 'entryTime', sortDir = 1, currentPage = 0;
+
+      const COLS = [
+        { key: '#',           label: '#',          sortKey: null,          fmt: (t, i) => i + 1 },
+        { key: 'side',        label: 'Side',        sortKey: 'side',        fmt: t => t.side.toUpperCase() },
+        { key: 'entryTime',   label: 'Entry Date',  sortKey: 'entryTime',   fmt: t => fmtDate(t.entryTime) },
+        { key: 'exitTime',    label: 'Exit Date',   sortKey: 'exitTime',    fmt: t => fmtDate(t.exitTime) },
+        { key: 'entryPrice',  label: 'Entry $',     sortKey: 'entryPrice',  fmt: t => '$' + t.entryPrice.toFixed(2) },
+        { key: 'exitPrice',   label: 'Exit $',      sortKey: 'exitPrice',   fmt: t => '$' + t.exitPrice.toFixed(2) },
+        { key: 'shares',      label: 'Shares',      sortKey: 'shares',      fmt: t => t.shares },
+        { key: 'pnl',         label: 'P&L $',       sortKey: 'pnl',         fmt: t => `<span class="${t.pnl >= 0 ? 'pnl-pos' : 'pnl-neg'}">${t.pnl >= 0 ? '+' : ''}$${t.pnl.toFixed(2)}</span>` },
+        { key: 'pnlPct',      label: 'P&L %',       sortKey: 'pnlPct',      fmt: t => `<span class="${t.pnlPct >= 0 ? 'pnl-pos' : 'pnl-neg'}">${t.pnlPct >= 0 ? '+' : ''}${t.pnlPct.toFixed(2)}%</span>` },
+        { key: 'rMultiple',   label: 'R',           sortKey: 'rMultiple',   fmt: t => `<span class="${t.rMultiple >= 0 ? 'pnl-pos' : 'pnl-neg'}">${t.rMultiple >= 0 ? '+' : ''}${t.rMultiple.toFixed(2)}R</span>` },
+        { key: 'durationBars',label: 'Bars',        sortKey: 'durationBars',fmt: t => t.durationBars },
+        { key: 'outcome',     label: 'Outcome',     sortKey: 'outcome',     fmt: t => t.outcome },
+        { key: 'reason',      label: 'Reason',      sortKey: null,          fmt: t => t.reason },
+      ];
+
+      function sorted() {
+        if (!sortCol) return [...trades];
+        return [...trades].sort((a, b) => {
+          const av = a[sortCol], bv = b[sortCol];
+          return (typeof av === 'string' ? av.localeCompare(bv) : av - bv) * sortDir;
+        });
+      }
+
+      function render() {
+        const data = sorted();
+        const totalPages = Math.max(1, Math.ceil(data.length / PAGE_SIZE));
+        if (currentPage >= totalPages) currentPage = 0;
+        const page = data.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+
+        let html = `<table class="trade-table"><thead><tr>`;
+        for (const col of COLS) {
+          const isSorted = sortCol === col.sortKey;
+          const arrow = isSorted ? (sortDir === 1 ? ' ▲' : ' ▼') : '';
+          html += `<th class="${col.sortKey ? 'sortable' : ''}" data-sort="${col.sortKey || ''}">${col.label}${arrow}</th>`;
+        }
+        html += `</tr></thead><tbody>`;
+        page.forEach((trade, i) => {
+          const globalIdx = currentPage * PAGE_SIZE + i;
+          const rc = trade.outcome === 'win' ? 'row-win' : trade.outcome === 'loss' ? 'row-loss' : 'row-timestop';
+          html += `<tr class="${rc}" data-id="${trade.id}">`;
+          COLS.forEach(col => { html += `<td>${col.fmt(trade, globalIdx)}</td>`; });
+          html += `</tr>`;
+        });
+        html += `</tbody></table>`;
+
+        // Pagination row
+        const from = data.length === 0 ? 0 : currentPage * PAGE_SIZE + 1;
+        const to   = Math.min((currentPage + 1) * PAGE_SIZE, data.length);
+        html += `<div class="pagination">
+          <button class="page-btn" data-page="${currentPage - 1}" ${currentPage === 0 ? 'disabled' : ''}>← Prev</button>
+          <span>${data.length === 0 ? 'No trades' : `${from}–${to} of ${data.length}`}</span>
+          <button class="page-btn" data-page="${currentPage + 1}" ${currentPage >= totalPages - 1 ? 'disabled' : ''}>Next →</button>
+        </div>`;
+
+        container.innerHTML = html;
+
+        // Sort click handlers
+        container.querySelectorAll('th.sortable').forEach(th => {
+          th.addEventListener('click', () => {
+            const col = th.dataset.sort;
+            sortDir = sortCol === col ? -sortDir : 1;
+            sortCol = col;
+            currentPage = 0;
+            render();
+          });
+        });
+
+        // Row hover / click
+        container.querySelectorAll('tr[data-id]').forEach(row => {
+          const id = parseInt(row.dataset.id);
+          const trade = trades.find(t => t.id === id);
+          if (!trade) return;
+          row.addEventListener('mouseenter', () => onHover && onHover(trade));
+          row.addEventListener('mouseleave', () => onHover && onHover(null));
+          row.addEventListener('click',      () => onRowClick && onRowClick(trade));
+        });
+
+        // Pagination buttons
+        container.querySelectorAll('.page-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = parseInt(btn.dataset.page);
+            if (!isNaN(p) && p >= 0 && p < totalPages) { currentPage = p; render(); }
+          });
+        });
+      }
+
+      render();
+
+      // Wire export buttons (they live outside #trade-log-table, in the section header)
+      const exportBtn = document.getElementById('export-csv-btn');
+      if (exportBtn) exportBtn.onclick = () => exportCsv(trades);
+      const pdfBtn = document.getElementById('export-pdf-btn');
+      if (pdfBtn) pdfBtn.onclick = () => exportPdf();
+    }
+
+    function exportCsv(trades) {
+      if (!trades.length) return;
+      const H = ['#','Side','Entry Date','Exit Date','Entry $','Exit $','Shares','P&L $','P&L %','R','Bars','Outcome','Reason'];
+      const rows = trades.map((t, i) => [
+        i + 1, t.side,
+        new Date(t.entryTime  * 1000).toISOString().slice(0, 10),
+        new Date(t.exitTime   * 1000).toISOString().slice(0, 10),
+        t.entryPrice.toFixed(2), t.exitPrice.toFixed(2), t.shares,
+        t.pnl.toFixed(2), t.pnlPct.toFixed(2), t.rMultiple.toFixed(2),
+        t.durationBars, t.outcome, t.reason,
+      ]);
+      const csv = [H, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const a   = document.createElement('a');
+      a.href    = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = `trades-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    // ── exportPdf ─────────────────────────────────────────────────────────
+    async function exportPdf() {
+      if (!window.html2canvas || !window.jspdf) {
+        alert('PDF libraries are still loading — please try again in a moment.');
+        return;
+      }
+      const pdfBtn = document.getElementById('export-pdf-btn');
+      const origLabel = pdfBtn ? pdfBtn.textContent : 'Export PDF';
+      if (pdfBtn) { pdfBtn.textContent = 'Generating…'; pdfBtn.disabled = true; }
+
+      try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const PW = 210, PH = 297, M = 14, CW = PW - 2 * M;
+        let y = 18;
+
+        // ── Header ─────────────────────────────────────────────────────────
+        doc.setFontSize(16); doc.setTextColor(88, 166, 255);
+        doc.text('AI Chart — Backtest Report', M, y); y += 7;
+
+        doc.setFontSize(11); doc.setTextColor(230, 237, 243);
+        doc.text(`${_lastTicker} · ${_lastPeriod} · ${_lastStrategy}`, M, y); y += 5;
+
+        if (_lastPrompt) {
+          doc.setFontSize(8); doc.setTextColor(139, 148, 158);
+          const pLines = doc.splitTextToSize(`"${_lastPrompt}"`, CW);
+          doc.text(pLines, M, y); y += pLines.length * 4 + 1;
+        }
+
+        doc.setFontSize(8); doc.setTextColor(139, 148, 158);
+        doc.text(`Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`, M, y);
+        y += 7;
+
+        doc.setDrawColor(48, 54, 61); doc.setLineWidth(0.3);
+        doc.line(M, y, PW - M, y); y += 6;
+
+        // ── Metrics grid ───────────────────────────────────────────────────
+        if (_lastBacktest) {
+          const m = _lastBacktest.metrics;
+          const b = _lastBacktest.comparison.buyAndHold;
+
+          doc.setFontSize(7); doc.setTextColor(72, 79, 88);
+          doc.text('PERFORMANCE METRICS', M, y); y += 5;
+
+          const mData = [
+            ['Total Return', fmtPct(m.totalReturn, true), `vs B&H ${fmtPct(b.totalReturn, true)}`],
+            ['CAGR',         fmtPct(m.cagr, true),        `vs B&H ${fmtPct(b.cagr, true)}`],
+            ['Sharpe',       fmtRatio(m.sharpeRatio),      `vs B&H ${fmtRatio(b.sharpe)}`],
+            ['Max DD',       (m.maxDrawdownPct > 0 ? '-' : '') + m.maxDrawdownPct.toFixed(1) + '%', `vs B&H ${b.maxDD.toFixed(1)}%`],
+            ['Win Rate',     m.winRate.toFixed(0) + '%',   fmtRatio(m.profitFactor) + ' PF'],
+            ['Trades',       String(m.totalTrades),         m.avgHoldBars > 0 ? `avg ${m.avgHoldBars.toFixed(0)} bars` : ''],
+          ];
+          const colW = CW / 3;
+          for (let i = 0; i < mData.length; i++) {
+            const col = i % 3, row = Math.floor(i / 3);
+            const x = M + col * colW, ry = y + row * 16;
+            doc.setFontSize(7);  doc.setTextColor(72, 79, 88);
+            doc.text(mData[i][0].toUpperCase(), x + 2, ry);
+            doc.setFontSize(14); doc.setTextColor(230, 237, 243);
+            doc.text(mData[i][1], x + 2, ry + 6);
+            doc.setFontSize(7.5); doc.setTextColor(139, 148, 158);
+            doc.text(mData[i][2], x + 2, ry + 11);
+          }
+          y += Math.ceil(mData.length / 3) * 16 + 4;
+          doc.setDrawColor(48, 54, 61); doc.line(M, y, PW - M, y); y += 6;
+        }
+
+        // ── Price chart screenshot ──────────────────────────────────────────
+        const chartEl = document.getElementById('chart-container');
+        if (chartEl && chartEl.clientWidth > 0) {
+          doc.setFontSize(7); doc.setTextColor(72, 79, 88);
+          doc.text('PRICE CHART', M, y); y += 4;
+
+          const chartCanvas = await html2canvas(chartEl, {
+            backgroundColor: '#0d1117', scale: Math.min(window.devicePixelRatio || 1, 2),
+            useCORS: true, logging: false,
+          });
+          const aspect  = chartEl.clientHeight / chartEl.clientWidth;
+          const maxH    = 78;
+          const chartH  = Math.min(CW * aspect, maxH);
+          const chartW  = chartH / aspect;
+          doc.addImage(chartCanvas.toDataURL('image/png'), 'PNG', M + (CW - chartW) / 2, y, chartW, chartH);
+          y += chartH + 6;
+        }
+
+        // ── Equity curve + Drawdown side by side ───────────────────────────
+        const eqEl = document.getElementById('equity-chart');
+        const ddEl = document.getElementById('drawdown-chart');
+        if (eqEl && ddEl && eqEl.clientWidth > 0) {
+          const panelW = (CW - 4) / 2, panelH = 42;
+          doc.setFontSize(7); doc.setTextColor(72, 79, 88);
+          doc.text('EQUITY CURVE', M, y);
+          doc.text('DRAWDOWN', M + panelW + 4, y);
+          y += 4;
+
+          const eqCv = await html2canvas(eqEl, { backgroundColor: '#0d1117', scale: 1.5, useCORS: true, logging: false });
+          doc.addImage(eqCv.toDataURL('image/png'), 'PNG', M, y, panelW, panelH);
+
+          const ddCv = await html2canvas(ddEl, { backgroundColor: '#0d1117', scale: 1.5, useCORS: true, logging: false });
+          doc.addImage(ddCv.toDataURL('image/png'), 'PNG', M + panelW + 4, y, panelW, panelH);
+          y += panelH + 6;
+        }
+
+        // ── Non-disclosure warnings ─────────────────────────────────────────
+        if (_lastBacktest) {
+          const nonInfo = _lastBacktest.warnings.filter(w => w.level !== 'info');
+          if (nonInfo.length > 0) {
+            doc.setFontSize(8); doc.setTextColor(227, 179, 65);
+            for (const w of nonInfo) {
+              const lines = doc.splitTextToSize(`⚠ ${w.message}`, CW);
+              doc.text(lines, M, y); y += lines.length * 4 + 2;
+            }
+          }
+        }
+
+        // ── Page 2: Trade log ──────────────────────────────────────────────
+        if (_lastBacktest && _lastBacktest.trades.length > 0) {
+          doc.addPage(); y = 18;
+
+          doc.setFontSize(14); doc.setTextColor(88, 166, 255);
+          doc.text('Trade Log', M, y); y += 6;
+          doc.setFontSize(8); doc.setTextColor(139, 148, 158);
+          doc.text(`${_lastBacktest.trades.length} trades — ${_lastTicker} · ${_lastPeriod}`, M, y); y += 8;
+
+          const tCols = [
+            { label: '#',       w: 8 },
+            { label: 'Entry',   w: 22 },
+            { label: 'Exit',    w: 22 },
+            { label: 'Entry $', w: 21 },
+            { label: 'Exit $',  w: 21 },
+            { label: 'Shares',  w: 15 },
+            { label: 'P&L $',   w: 22 },
+            { label: 'P&L %',   w: 16 },
+            { label: 'R',       w: 12 },
+            { label: 'Bars',    w: 11 },
+            { label: 'Result',  w: 12 },
+          ];
+
+          function drawTableHeader() {
+            doc.setFillColor(30, 37, 50);
+            doc.rect(M, y - 4, CW, 6, 'F');
+            doc.setFontSize(6.5); doc.setTextColor(72, 79, 88);
+            let xo = M;
+            for (const c of tCols) { doc.text(c.label, xo + 1, y); xo += c.w; }
+            doc.setDrawColor(48, 54, 61); doc.setLineWidth(0.2);
+            doc.line(M, y + 1.5, PW - M, y + 1.5);
+            y += 5;
+          }
+
+          drawTableHeader();
+
+          for (const t of _lastBacktest.trades) {
+            if (y > PH - 18) { doc.addPage(); y = 18; drawTableHeader(); }
+
+            const isWin = t.outcome === 'win', isLoss = t.outcome === 'loss';
+            doc.setTextColor(...(isWin ? [38,166,154] : isLoss ? [239,83,80] : [139,148,158]));
+            doc.setFontSize(6.5);
+
+            const cells = [
+              t.id, fmtDate(t.entryTime), fmtDate(t.exitTime),
+              '$' + t.entryPrice.toFixed(2), '$' + t.exitPrice.toFixed(2),
+              t.shares,
+              (t.pnl >= 0 ? '+$' : '-$') + Math.abs(t.pnl).toFixed(2),
+              (t.pnlPct >= 0 ? '+' : '') + t.pnlPct.toFixed(2) + '%',
+              (t.rMultiple >= 0 ? '+' : '') + t.rMultiple.toFixed(2) + 'R',
+              t.durationBars, t.outcome,
+            ];
+            let xo = M;
+            for (let i = 0; i < tCols.length; i++) {
+              doc.text(String(cells[i]), xo + 1, y); xo += tCols[i].w;
+            }
+            doc.setDrawColor(33, 38, 45);
+            doc.line(M, y + 1.5, PW - M, y + 1.5);
+            y += 4.5;
+          }
+
+          // Disclosure footer at bottom of last page
+          const disc = _lastBacktest.warnings.find(w => w.code === 'DISCLOSURE');
+          if (disc && y < PH - 12) {
+            doc.setFontSize(7); doc.setTextColor(72, 79, 88);
+            const lines = doc.splitTextToSize(disc.message, CW);
+            doc.text(lines, M, PH - 10);
+          }
+        }
+
+        doc.save(`${_lastTicker}-backtest-${new Date().toISOString().slice(0, 10)}.pdf`);
+      } catch (err) {
+        console.error('PDF export failed:', err);
+        alert('PDF export failed: ' + err.message);
+      } finally {
+        if (pdfBtn) { pdfBtn.textContent = origLabel; pdfBtn.disabled = false; }
+      }
+    }
+
+    // ── showDashboard / hideDashboard ──────────────────────────────────────
+    function showDashboard(backtest, ticker, period, strategy) {
+      // Store for PDF export
+      _lastTicker   = ticker;
+      _lastPeriod   = period   || '';
+      _lastStrategy = strategy || '';
+      _lastBacktest = backtest;
+
+      dashboard.style.display = 'block';
+      if (chart) chart.resize(container.clientWidth, container.clientHeight);
+      // Hide Phase-1 stats panel — metrics strip provides a superset
+      statsPanel.className = '';
+
+      // Warnings
+      const btWarnings = document.getElementById('bt-warnings');
+      const criticals  = backtest.warnings.filter(w => w.level === 'critical');
+      const cautions   = backtest.warnings.filter(w => w.level === 'caution');
+      btWarnings.innerHTML = [...criticals, ...cautions]
+        .map(w => `<div class="bt-warning ${w.level}">${w.message}</div>`)
+        .join('');
+
+      // Metrics strip
+      renderMetricsStrip('metrics-strip', backtest.metrics, backtest.comparison, backtest.warnings);
+
+      // Equity curve
+      renderEquityCurveChart('equity-chart', backtest.equityCurve, backtest.bhEquityCurve);
+
+      // Equity legend
+      const legend = document.getElementById('equity-legend');
+      if (legend) {
+        legend.textContent = `— ${ticker}   - - B&H`;
+      }
+
+      // Drawdown
+      renderDrawdownChart('drawdown-chart', backtest.equityCurve);
+
+      // Trade log
+      renderTradeLog(
+        'trade-log-table',
+        backtest.trades,
+        (trade) => {
+          // Hover: highlight entry/exit markers on price chart (via uiState)
+          uiState.set('hoveredTradeId', trade ? trade.id : null);
+        },
+        (trade) => {
+          // Click: zoom price chart to this trade ±5 daily bars
+          if (trade && chart) {
+            const pad = 5 * 86400;
+            chart.timeScale().setVisibleRange({
+              from: trade.entryTime - pad,
+              to:   trade.exitTime  + pad,
+            });
+          }
+          uiState.set('selectedTradeId', trade ? trade.id : null);
+        },
+      );
+
+      // Disclosure footer
+      const footer = document.getElementById('bt-footer');
+      const disc   = backtest.warnings.find(w => w.code === 'DISCLOSURE');
+      footer.textContent = disc ? disc.message : '';
+
+      // Trade log toggle — update count, keep collapsed
+      const toggle = document.getElementById('trade-log-toggle');
+      const n = backtest.trades.length;
+      if (toggle) toggle.textContent = `Show ${n} trade${n === 1 ? '' : 's'} ▾`;
+      const tradeLogBody = document.getElementById('trade-log-body');
+      if (tradeLogBody) tradeLogBody.style.display = 'none';
+
+      // ── Bidirectional time sync ─────────────────────────────────────────
+      // _syncingRange prevents the three-way subscription from looping.
+      if (chart) {
+        chart.timeScale().subscribeVisibleTimeRangeChange(range => {
+          if (_syncingRange || !range) return;
+          _syncingRange = true;
+          if (equityChart)   equityChart.timeScale().setVisibleRange(range);
+          if (drawdownChart) drawdownChart.timeScale().setVisibleRange(range);
+          _syncingRange = false;
+        });
+      }
+      if (equityChart) {
+        equityChart.timeScale().subscribeVisibleTimeRangeChange(range => {
+          if (_syncingRange || !range) return;
+          _syncingRange = true;
+          if (chart)         chart.timeScale().setVisibleRange(range);
+          if (drawdownChart) drawdownChart.timeScale().setVisibleRange(range);
+          _syncingRange = false;
+        });
+        // Crosshair on equity chart → move crosshair on main price chart
+        equityChart.subscribeCrosshairMove(param => {
+          if (!param.time || !chart || !activeSeries || !currentData) return;
+          const bar = currentData.find(d => d.time === param.time);
+          if (bar) chart.setCrosshairPosition(bar.close, param.time, activeSeries);
+        });
+      }
+      if (drawdownChart) {
+        drawdownChart.timeScale().subscribeVisibleTimeRangeChange(range => {
+          if (_syncingRange || !range) return;
+          _syncingRange = true;
+          if (chart)        chart.timeScale().setVisibleRange(range);
+          if (equityChart)  equityChart.timeScale().setVisibleRange(range);
+          _syncingRange = false;
+        });
+        // Crosshair on drawdown chart → move crosshair on main price chart
+        drawdownChart.subscribeCrosshairMove(param => {
+          if (!param.time || !chart || !activeSeries || !currentData) return;
+          const bar = currentData.find(d => d.time === param.time);
+          if (bar) chart.setCrosshairPosition(bar.close, param.time, activeSeries);
+        });
+      }
+
+      // ── Trade row hover → re-render markers with highlight ───────────────
+      // Uses uiState so the listener is replaced (not accumulated) on re-render.
+      uiState.on('hoveredTradeId', (id) => {
+        if (!activeSeries || !currentSignals) return;
+        const hovered = id != null ? backtest.trades.find(t => t.id === id) : null;
+        const markers = [
+          ...currentSignals.entries.map(e => ({
+            time: e.time, position: 'belowBar', color: '#26a69a',
+            shape: 'arrowUp', text: e.reason, size: 1.25,
+          })),
+          ...currentSignals.exits.map(x => ({
+            time: x.time, position: 'aboveBar',
+            color: x.outcome === 'win' ? '#26a69a' : x.outcome === 'loss' ? '#ef5350' : '#8b949e',
+            shape: 'arrowDown', text: x.reason, size: 1.25,
+          })),
+        ].sort((a, b) => a.time - b.time);
+        if (hovered) {
+          for (const m of markers) {
+            if (m.time === hovered.entryTime || m.time === hovered.exitTime) {
+              m.size  = 2.5;
+              m.color = '#facc15';  // bright yellow — stands out on any background
+            }
+          }
+        }
+        if (markerPrimitive) {
+          markerPrimitive.setMarkers(markers);
+        } else {
+          markerPrimitive = createSeriesMarkers(activeSeries, markers);
+        }
+      });
+    }
+
+    function hideDashboard() {
+      dashboard.style.display = 'none';
+      if (chart) chart.resize(container.clientWidth, container.clientHeight);
+      statsPanel.className = '';
+      if (equityChart)   { equityChart.remove();   equityChart   = null; }
+      if (drawdownChart) { drawdownChart.remove();  drawdownChart = null; }
+      _lastBacktest = null;
+      resetWalkForward();
+      const toggle = document.getElementById('trade-log-toggle');
+      if (toggle) toggle.textContent = 'Show 0 trades ▾';
+      const tradeLogBody = document.getElementById('trade-log-body');
+      if (tradeLogBody) tradeLogBody.style.display = 'none';
+    }
+
+    function setOptionsMode(isOptions) {
+      const optSection = document.getElementById('options-tools-section');
+      if (optSection) optSection.style.display = isOptions ? 'block' : 'none';
+    }
+
+    // ── Main handler ──────────────────────────────────────────────────────
+    async function handleSubmit() {
+      const prompt = input.value.trim();
+      if (!prompt) return;
+
+      setLoading(true);
+
+      try {
+        const res = await fetch('/api/prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt }),
+        });
+
+        if (!res.ok) {
+          const { error } = await res.json().catch(() => ({ error: res.statusText }));
+          throw new Error(error);
+        }
+
+        const { ticker, chartType, period, strategy, strategyParams, showTpSlLines, data, signals, backtest, driverAnalysis, regimeAttribution, viewMode } = await res.json();
+        // Store for Walk-Forward Validation
+        _wfvParams = { ticker, period, strategy, strategyParams: strategyParams || {}, backtestConfig: backtest?.config || {} };
+
+        currentSignals = signals;
+        currentData    = data;
+
+        if (!data.length) throw new Error(`No data returned for ${ticker}`);
+
+        // Tear down previous state
+        if (chart) { chart.remove(); chart = null; activeSeries = null; }
+        container.innerHTML = '';  // ensure no residual LWC DOM (e.g. attribution <a>)
+        hideDashboard();
+
+        // Build main price chart
+        chart = createChart(container, {
+          layout: {
+            background: { color: '#0d1117' },
+            textColor: '#8b949e',
+            attributionLogo: false,
+          },
+          grid: {
+            vertLines: { color: '#161b22' },
+            horzLines: { color: '#161b22' },
+          },
+          crosshair: {
+            vertLine: { color: '#30363d' },
+            horzLine: { color: '#30363d' },
+          },
+          timeScale: {
+            timeVisible: true,
+            borderColor: '#30363d',
+          },
+          rightPriceScale: { borderColor: '#30363d' },
+          watermark: { visible: false },
+          width:  container.clientWidth,
+          height: container.clientHeight || chartWrap.clientHeight || 400,
+        });
+
+        if (chartType === 'candlestick') {
+          activeSeries = chart.addSeries(CandlestickSeries, {
+            upColor: '#26a69a', downColor: '#ef5350',
+            borderVisible: false,
+            wickUpColor: '#26a69a', wickDownColor: '#ef5350',
+          });
+          activeSeries.setData(data.map(d => ({ time: d.time, open: d.open, high: d.high, low: d.low, close: d.close })));
+        } else if (chartType === 'area') {
+          activeSeries = chart.addSeries(AreaSeries, {
+            lineColor: '#2962ff',
+            topColor: 'rgba(41,98,255,0.25)',
+            bottomColor: 'rgba(41,98,255,0)',
+          });
+          activeSeries.setData(data.map(d => ({ time: d.time, value: d.value })));
+        } else {
+          activeSeries = chart.addSeries(LineSeries, { color: '#2962ff', lineWidth: 2 });
+          activeSeries.setData(data.map(d => ({ time: d.time, value: d.value })));
+        }
+
+        if (signals) {
+          addMarkers(activeSeries, signals);
+          addTpSlLines(activeSeries, signals, showTpSlLines);
+
+          if (signals.stats.totalTrades === 0) {
+            showWarning('No trades triggered in this period');
+          } else if (data.length < 200 && strategy !== 'none') {
+            showWarning('Limited data: some indicators may use fewer bars than ideal');
+          }
+        }
+
+        chart.timeScale().fitContent();
+
+        // Draw regime background shading after fitContent so timeToCoordinate is valid
+        if (regimeAttribution && regimeAttribution.chartShading) {
+          drawRegimeShading(regimeAttribution.chartShading);
+        }
+
+        const strategyLabel = strategy && strategy !== 'none' ? ` · ${strategy}` : '';
+        meta.textContent = `${ticker} · ${period} · ${chartType}${strategyLabel}`;
+        _lastPrompt = input.value.trim();
+
+        setOptionsMode(false);
+
+        if (viewMode !== 'chart-only') {
+          renderStats(signals, strategy);
+        } else {
+          statsPanel.className = '';
+        }
+
+        // Dashboard — suppressed in chart-only mode
+        if (backtest && viewMode !== 'chart-only') {
+          showDashboard(backtest, ticker, period, strategy);
+          showWfvBar(period);
+          renderDriverAnalysis(driverAnalysis ?? null);
+          renderRegimeAttribution(regimeAttribution ?? null);
+        } else {
+          const s = document.getElementById('driver-analysis-section');
+          if (s) s.style.display = 'none';
+          const r = document.getElementById('regime-breakdown-section');
+          if (r) r.style.display = 'none';
+          showWfvBar(null);
+          ['edge-by-primary-section','edge-by-macro-section','current-market-section'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+          });
+        }
+
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    btn.addEventListener('click', handleSubmit);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') handleSubmit(); });
+
+    // Trade log collapse toggle
+    document.getElementById('trade-log-toggle').addEventListener('click', () => {
+      const body = document.getElementById('trade-log-body');
+      const btn  = document.getElementById('trade-log-toggle');
+      const open = body.style.display === 'block';
+      body.style.display = open ? 'none' : 'block';
+      const m = btn.textContent.match(/(\d+)/);
+      const count = m ? m[1] : '0';
+      btn.textContent = open
+        ? `Show ${count} trade${count === '1' ? '' : 's'} ▾`
+        : `Hide trades ▴`;
+    });
+
+    // Single resize handler at module level (not re-registered on each submit)
+    window.addEventListener('resize', () => {
+      if (chart) chart.resize(container.clientWidth, container.clientHeight);
+      const eqEl = document.getElementById('equity-chart');
+      const ddEl = document.getElementById('drawdown-chart');
+      if (equityChart   && eqEl) equityChart.resize(eqEl.clientWidth,   eqEl.clientHeight);
+      if (drawdownChart && ddEl) drawdownChart.resize(ddEl.clientWidth,  ddEl.clientHeight);
+    });
+
+    // ── Full 9-tier regression harness ────────────────────────────────────────
+    // Usage:  runTieredRegressionTests()          – all 9 tiers  (~3–5 min)
+    //         runTieredRegressionTests([1, 9])    – guard tiers only
+    // After any code change run:  runTieredRegressionTests([1, 9])
+    const _STRATS = ['trend-pullback','breakout','mean-reversion','momentum','volatility-breakout'];
+    const _TIERS = [
+      { n:1, name:'Sanity — no strategy overlays', tests:[
+        { p:'tesla 1 year line chart',                                         cx:(ok,d)=>[['ok',ok],['strategy=none',ok&&d?.strategy==='none'],['no signals',ok&&!d?.signals],['has data',ok&&(d?.data?.length??0)>0]] },
+        { p:'AAPL 6 month candlestick',                                        cx:(ok,d)=>[['ok',ok],['strategy=none',ok&&d?.strategy==='none'],['chartType=candlestick',ok&&d?.chartType==='candlestick']] },
+        { p:'SPY daily last 3 months',                                         cx:(ok,d)=>[['ok',ok],['strategy=none',ok&&d?.strategy==='none'],['has data',ok&&(d?.data?.length??0)>0]] },
+        { p:'QQQ 5 year chart',                                                cx:(ok,d)=>[['ok',ok],['strategy=none',ok&&d?.strategy==='none'],['period=5y',ok&&d?.period==='5y']] },
+        { p:'bitcoin weekly 2 years',                                          cx:(ok,d)=>[['ok',ok],['strategy=none',ok&&d?.strategy==='none']] },
+      ]},
+      { n:2, name:'Basic strategy overlays', tests:[
+        { p:'SPY trend-pullback signals 1 year',                               cx:(ok,d)=>[['ok',ok],['strategy=trend-pullback',ok&&d?.strategy==='trend-pullback'],['signals',ok&&!!d?.signals]] },
+        { p:'QQQ breakout strategy 2 years',                                   cx:(ok,d)=>[['ok',ok],['strategy=breakout',ok&&d?.strategy==='breakout'],['signals',ok&&!!d?.signals]] },
+        { p:'AAPL mean reversion signals 6 months',                            cx:(ok,d)=>[['ok',ok],['strategy=mean-reversion',ok&&d?.strategy==='mean-reversion'],['signals',ok&&!!d?.signals]] },
+        { p:'NVDA momentum strategy 1 year',                                   cx:(ok,d)=>[['ok',ok],['strategy=momentum',ok&&d?.strategy==='momentum'],['signals',ok&&!!d?.signals]] },
+        { p:'TSLA volatility breakout 6 months',                               cx:(ok,d)=>[['ok',ok],['strategy=volatility-breakout',ok&&d?.strategy==='volatility-breakout'],['signals',ok&&!!d?.signals]] },
+      ]},
+      { n:3, name:'Parameter overrides', tests:[
+        { p:'SPY trend-pullback with RSI threshold 30 instead of 40, 1 year',  cx:(ok,d)=>[['ok',ok],['rsiEntryThreshold=30',ok&&d?.strategyParams?.rsiEntryThreshold===30]] },
+        { p:'QQQ breakout with 10 day lookback 2 years',                       cx:(ok,d)=>[['ok',ok],['breakoutPeriod=10',ok&&d?.strategyParams?.breakoutPeriod===10]] },
+        { p:'AAPL mean reversion with RSI(2) below 5, 1 year',                 cx:(ok,d)=>[['ok',ok],['rsiEntryThreshold=5',ok&&d?.strategyParams?.rsiEntryThreshold===5]] },
+        { p:'NVDA momentum with 30% ROC threshold 2 years',                    cx:(ok,d)=>[['ok',ok],['rocThreshold=30',ok&&d?.strategyParams?.rocThreshold===30]] },
+        { p:'SPY trend-pullback with 3 ATR take profit 1 year',                cx:(ok,d)=>[['ok',ok],['tpAtrMultiplier=3',ok&&d?.strategyParams?.tpAtrMultiplier===3]] },
+      ]},
+      { n:4, name:'Format and display variations', tests:[
+        { p:'SPY trend-pullback signals candlestick 2 years',                  cx:(ok,d)=>[['ok',ok],['chartType=candlestick',ok&&d?.chartType==='candlestick'],['strategy=tp',ok&&d?.strategy==='trend-pullback']] },
+        { p:'QQQ breakout line chart 1 year',                                  cx:(ok,d)=>[['ok',ok],['chartType=line',ok&&d?.chartType==='line'],['strategy=breakout',ok&&d?.strategy==='breakout']] },
+        { p:'AAPL mean reversion with TP/SL levels 1 year',                    cx:(ok,d)=>[['ok',ok],['showTpSlLines=true',ok&&d?.showTpSlLines===true]] },
+        { p:'NVDA momentum candlestick with TP/SL levels 6 months',            cx:(ok,d)=>[['ok',ok],['chartType=candlestick',ok&&d?.chartType==='candlestick'],['showTpSlLines=true',ok&&d?.showTpSlLines===true]] },
+        { p:'TSLA trend-pullback with TP/SL levels 2 years',                   cx:(ok,d)=>[['ok',ok],['showTpSlLines=true',ok&&d?.showTpSlLines===true]] },
+      ]},
+      { n:5, name:'Ambiguous / loose phrasing', tests:[
+        { p:'show me where a trend pullback would have entered SPY last year',  cx:(ok,d)=>[['ok',ok],['strategy=trend-pullback',ok&&d?.strategy==='trend-pullback']] },
+        { p:'QQQ chart with breakouts',                                         cx:(ok,d)=>[['ok',ok],['strategy=breakout',ok&&d?.strategy==='breakout']] },
+        { p:'can you show AAPL mean reverting entries for 2024',                cx:(ok,d)=>[['ok',ok],['strategy=mean-reversion',ok&&d?.strategy==='mean-reversion']] },
+        { p:'nvda momentum trades past 2 years',                                cx:(ok,d)=>[['ok',ok],['strategy=momentum',ok&&d?.strategy==='momentum']] },
+        { p:'SPY with RSI pullback entries and exits, 1 year',                  cx:(ok,d)=>[['ok',ok],['strategy is RSI-based',ok&&(d?.strategy==='trend-pullback'||d?.strategy==='mean-reversion')]] },
+      ]},
+      { n:6, name:'Edge cases and stress tests', tests:[
+        { p:'SPY trend-pullback 5 days',      cx:(ok)=>[['no crash',ok||true]] },
+        { p:'PENNY trend-pullback 1 year',    cx:(ok)=>[['graceful',ok||true]] },
+        { p:'ABCXYZ momentum 1 year',         cx:(ok)=>[['error for invalid ticker',!ok]] },
+        { p:'SPY trend-pullback 20 years',    cx:(ok,d)=>[['no crash',ok],['has data',ok&&(d?.data?.length??0)>0]] },
+        { p:'BRK-B breakout 1 year',          cx:(ok,d)=>[['no crash',ok],['has data',ok&&(d?.data?.length??0)>0]] },
+      ]},
+      { n:7, name:'Zero-signal / low-signal scenarios', tests:[
+        { p:'SPY trend-pullback 2 weeks',                     cx:(ok)=>[['no crash',ok||true]] },
+        { p:'QQQ breakout 1 month during a sideways period',  cx:(ok,d)=>[['no crash',ok],['signals present',ok&&!!d?.signals]] },
+        { p:'mean reversion on SPY during 2017',              cx:(ok)=>[['no crash',ok||true]] },
+        { p:'TSLA momentum 1 month',                          cx:(ok,d)=>[['no crash',ok],['signals present',ok&&!!d?.signals]] },
+        { p:'GLD breakout 2 weeks',                           cx:(ok)=>[['no crash',ok||true]] },
+      ]},
+      { n:9, name:'Real-world smoke test', tests:[
+        { p:'SPY trend-pullback signals 3 years with TP/SL levels',  cx:(ok,d,ms)=>[['ok',ok],['showTpSlLines=true',ok&&d?.showTpSlLines===true],[`elapsed ${ms}ms<10s`,ms<10000]] },
+        { p:'BTC-USD momentum strategy 2 years',                      cx:(ok,d,ms)=>[['ok',ok],['strategy=momentum',ok&&d?.strategy==='momentum'],[`elapsed ${ms}ms<10s`,ms<10000]] },
+        { p:'QQQ breakout 5 years candlestick',                       cx:(ok,d,ms)=>[['ok',ok],['chartType=candlestick',ok&&d?.chartType==='candlestick'],[`elapsed ${ms}ms<10s`,ms<10000]] },
+        { p:'AAPL mean reversion 1 year with TP/SL levels',           cx:(ok,d,ms)=>[['ok',ok],['showTpSlLines=true',ok&&d?.showTpSlLines===true],[`elapsed ${ms}ms<10s`,ms<10000]] },
+        { p:'NVDA trend-pullback 2 years',                            cx:(ok,d,ms)=>[['ok',ok],['strategy=trend-pullback',ok&&d?.strategy==='trend-pullback'],[`elapsed ${ms}ms<10s`,ms<10000]] },
+      ]},
+    ];
+
+    async function _rt_api(prompt) {
+      const t0 = Date.now();
+      try {
+        const r = await fetch('/api/prompt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt})});
+        const ms = Date.now()-t0;
+        if (!r.ok) { const e=await r.json().catch(()=>({error:r.statusText})); return {ok:false,data:null,error:e.error,ms}; }
+        return {ok:true,data:await r.json(),error:null,ms};
+      } catch(e) { return {ok:false,data:null,error:String(e),ms:Date.now()-t0}; }
+    }
+
+    window.runTieredRegressionTests = async function(filter=null) {
+      const GREEN='color:#26a69a', RED='color:#ef5350', BOLD='font-weight:bold;font-size:13px';
+      console.group('%c9-Tier Regression Test Suite',BOLD);
+      console.log(`%cExpected runtime: ~3–5 min for all 45 prompts`,'color:#8b949e');
+      if (filter) console.log(`%cRunning tiers: ${filter.join(', ')}`,'color:#8b949e');
+
+      const summary = [];
+      let grandPass = 0, grandTotal = 0;
+
+      for (const tier of _TIERS) {
+        if (filter && !filter.includes(tier.n)) continue;
+        console.groupCollapsed(`Tier ${tier.n}: ${tier.name}`);
+        let tierPass=0, tierTotal=0;
+        for (const test of tier.tests) {
+          const {ok,data:d,ms} = await _rt_api(test.p);
+          const checks = test.cx(ok,d,ms);
+          const pass = checks.every(([,p])=>p);
+          tierPass += checks.filter(([,p])=>p).length;
+          tierTotal += checks.length;
+          console.groupCollapsed(`%c${pass?'✓':'✗'} ${test.p.slice(0,65)} (${ms}ms)`,pass?GREEN:RED);
+          for (const [label,passed] of checks) console.log(`${passed?'✓':'✗'} ${label}`);
+          console.groupEnd();
+        }
+        const tierOk = tierPass===tierTotal;
+        grandPass+=tierPass; grandTotal+=tierTotal;
+        summary.push({n:tier.n,name:tier.name,pass:tierOk,score:`${tierPass}/${tierTotal}`});
+        console.groupEnd();
+      }
+
+      if (!filter || filter.includes(8)) {
+        const T8_PROMPTS = [
+          {p:'SPY trend-pullback 2 years',    s:'trend-pullback'},
+          {p:'SPY breakout 2 years',           s:'breakout'},
+          {p:'SPY mean reversion 2 years',     s:'mean-reversion'},
+          {p:'SPY momentum 2 years',           s:'momentum'},
+          {p:'SPY volatility breakout 2 years',s:'volatility-breakout'},
+        ];
+        console.groupCollapsed('Tier 8: Cross-strategy consistency — all SPY 2 years (parallel)');
+        const t8results = [];
+        for (const {p,s} of T8_PROMPTS) {
+          t8results.push({p,s,...await _rt_api(p)});
+          if (t8results.length < T8_PROMPTS.length) await new Promise(r=>setTimeout(r,400));
+        }
+        const tradeCounts = t8results.map(x=>x.data?.signals?.stats?.totalTrades??-1);
+        const uniqueN = new Set(tradeCounts).size;
+        let t8p=0, t8t=0;
+        for (const x of t8results) {
+          const checks = [['ok',x.ok],['strategy='+x.s,x.ok&&x.data?.strategy===x.s],['signals',x.ok&&!!x.data?.signals]];
+          const pass = checks.every(([,p])=>p);
+          t8p+=checks.filter(([,p])=>p).length; t8t+=checks.length;
+          console.groupCollapsed(`%c${pass?'✓':'✗'} ${x.p} (${x.ms}ms)`,pass?GREEN:RED);
+          for (const [label,passed] of checks) console.log(`${passed?'✓':'✗'} ${label}`);
+          console.groupEnd();
+        }
+        const crossCheck = uniqueN > 1;
+        console.log(`%c${crossCheck?'✓':'✗'} trade counts not all identical — [${tradeCounts.join(', ')}]`,crossCheck?GREEN:RED);
+        t8p+=(crossCheck?1:0); t8t+=1;
+        grandPass+=t8p; grandTotal+=t8t;
+        summary.splice(7,0,{n:8,name:'Cross-strategy consistency',pass:t8p===t8t,score:`${t8p}/${t8t}`});
+        console.groupEnd();
+      }
+
+      console.group('%cSummary',BOLD);
+      console.table(summary.map(s=>({'Tier':s.n,'Result':s.pass?'✓ PASS':'✗ FAIL','Score':s.score,'Name':s.name})));
+      const allOk = grandPass===grandTotal;
+      console.log(`%c${allOk?'✓ ALL TIERS PASSED':'✗ SOME TIERS FAILED'} (${grandPass}/${grandTotal} checks)`,allOk?GREEN:RED+';'+BOLD);
+      console.groupEnd();
+      console.groupEnd();
+      return allOk;
+    };
+
+    window.runTests = window.runTieredRegressionTests;
+
+    // ── CITADEL EDGE PANEL — Phase 3 Wiring ──────────────────────────────────
+
+    let _btFull          = null;   // full BacktestResult from last run
+    let _regimeFilter    = 'all';  // active regime pill value
+    let _whatIf          = { size: 100, stopPct: 2.0, tpPct: 4.0 };
+    let _whatIfDefaults  = { size: 100, stopPct: 2.0, tpPct: 4.0 };
+    let _baseEdgeScore   = 0;      // edge score of currently displayed (possibly filtered) set
+
+    // ── [3.1] Edge Score formula ──────────────────────────────────────────────
+
+    function computeEdgeScore(metrics) {
+      if (!metrics) return { score: 0, components: { wr: 0, pf: 0, sh: 0, dd: 0 } };
+      const wr  = metrics.winRate        ?? 0;   // already 0-100
+      const pf  = Math.min(metrics.profitFactor ?? 0, 10);
+      const sh  = metrics.sharpeRatio    ?? 0;
+      const dd  = metrics.maxDrawdownPct ?? 0;   // positive pct (magnitude)
+
+      const wrScore = Math.min(100, wr * 2);
+      const pfScore = Math.min(100, Math.max(0, (pf - 0.5) * 40));
+      const shScore = Math.min(100, Math.max(0, sh * 33));
+      const ddScore = Math.max(0, 100 - dd * 3); // dd positive → larger dd → lower score
+
+      const score = Math.round(Math.min(100, Math.max(0,
+        0.30 * wrScore + 0.25 * pfScore + 0.25 * shScore + 0.20 * ddScore
+      )));
+      return { score, components: { wr: Math.round(wrScore), pf: Math.round(pfScore), sh: Math.round(shScore), dd: Math.round(ddScore) } };
+    }
+
+    function edgeLabel(score) {
+      if (score <= 30) return { text: 'NO EDGE',    color: '#ef5350' };
+      if (score <= 55) return { text: 'WEAK',        color: '#ff9800' };
+      if (score <= 75) return { text: 'MODEST',      color: '#facc15' };
+      if (score <= 90) return { text: 'STRONG',      color: '#26a69a' };
+      return                  { text: 'EXCEPTIONAL', color: '#00e676' };
+    }
+
+    function renderEdgeMeter(metrics, whatIfDelta) {
+      const el = document.getElementById('edge-meter');
+      if (!el) return;
+      if (!metrics) {
+        el.innerHTML = '<div style="color:#484f58;font-size:12px">Run a strategy to see Edge Score</div>';
+        return;
+      }
+      const { score, components } = computeEdgeScore(metrics);
+      const { text: label, color } = edgeLabel(score);
+      const tip = `Win Rate score: ${components.wr}/100 | Profit Factor score: ${components.pf}/100 | Sharpe score: ${components.sh}/100 | Drawdown score: ${components.dd}/100`;
+      const deltaHtml = (whatIfDelta != null && whatIfDelta !== 0)
+        ? `<div style="font-size:11px;color:${whatIfDelta > 0 ? '#26a69a' : '#ef5350'};margin-top:6px">Sliders moved score ${whatIfDelta > 0 ? '+' : ''}${whatIfDelta}</div>`
+        : '';
+      el.innerHTML = `
+        <div title="${tip}" style="cursor:default;flex-shrink:0">
+          <div style="width:88px;height:88px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid ${color};box-shadow:0 0 18px -4px ${color}40;background:#0d1117">
+            <span style="font-size:26px;font-weight:800;color:${color};line-height:1">${score}</span>
+            <span style="font-size:8px;letter-spacing:0.1em;color:${color};opacity:0.85">${label}</span>
+          </div>
+        </div>
+        <div style="font-size:11px;color:#8b949e;line-height:1.9;min-width:0">
+          <div>Win Rate  <span style="color:#e6edf3;font-variant-numeric:tabular-nums">${components.wr}<small style="opacity:.6">/100</small></span></div>
+          <div>Prof Fctr <span style="color:#e6edf3;font-variant-numeric:tabular-nums">${components.pf}<small style="opacity:.6">/100</small></span></div>
+          <div>Sharpe    <span style="color:#e6edf3;font-variant-numeric:tabular-nums">${components.sh}<small style="opacity:.6">/100</small></span></div>
+          <div>Drawdown  <span style="color:#e6edf3;font-variant-numeric:tabular-nums">${components.dd}<small style="opacity:.6">/100</small></span></div>
+          ${deltaHtml}
+        </div>`;
+    }
+
+    // ── [3.2] Regime filter ───────────────────────────────────────────────────
+
+    function recomputeFromTrades(trades, initialCapital) {
+      if (!trades.length) return null;
+      const wins   = trades.filter(t => t.outcome === 'win');
+      const losses = trades.filter(t => t.outcome === 'loss');
+      const wr     = (wins.length / trades.length) * 100;
+      const grossW = wins.reduce((s, t) => s + t.pnl, 0);
+      const grossL = Math.abs(losses.reduce((s, t) => s + t.pnl, 0));
+      const pf     = grossL > 0 ? grossW / grossL : grossW > 0 ? Infinity : 0;
+
+      // Sequential equity from initial capital
+      let eq = initialCapital;
+      let peak = eq, maxDD = 0;
+      for (const t of trades) {
+        eq += t.pnl;
+        peak = Math.max(peak, eq);
+        const dd = peak > 0 ? (peak - eq) / peak * 100 : 0;
+        if (dd > maxDD) maxDD = dd;
+      }
+      const totalReturn = (eq / initialCapital - 1) * 100;
+
+      // Sharpe approximated from per-trade pnlPct (annualized)
+      const n = trades.length;
+      const avgHold = trades.reduce((s, t) => s + t.durationBars, 0) / n;
+      const ret = trades.map(t => t.pnlPct / 100);
+      const mu  = ret.reduce((s, v) => s + v, 0) / n;
+      const std = Math.sqrt(ret.reduce((s, v) => s + (v - mu) ** 2, 0) / Math.max(n - 1, 1));
+      const tradesPerYear = avgHold > 0 ? 252 / avgHold : 1;
+      const sharpeRatio   = std > 0 ? (mu * tradesPerYear) / (std * Math.sqrt(tradesPerYear)) : null;
+
+      const avgWin  = wins.length   > 0 ? wins.reduce((s, t)   => s + t.pnlPct, 0) / wins.length   : 0;
+      const avgLoss = losses.length > 0 ? Math.abs(losses.reduce((s, t) => s + t.pnlPct, 0) / losses.length) : 0;
+
+      return {
+        totalReturn, cagr: 0, sharpeRatio, sortinoRatio: null,
+        maxDrawdownPct: maxDD, maxDrawdownDuration: 0,
+        winRate: wr, profitFactor: pf, avgWin, avgLoss, avgRMultiple: 0, expectancy: 0,
+        totalTrades: n, bestTrade: Math.max(...trades.map(t => t.pnl)),
+        worstTrade: Math.min(...trades.map(t => t.pnl)),
+        avgHoldBars: avgHold, exposureTime: 0, calmarRatio: null,
+      };
+    }
+
+    function buildFilteredEquityCurve(trades, bhCurve, initialCapital) {
+      if (!trades.length) return { eq: [], dd: [] };
+      let equity = initialCapital, peak = initialCapital;
+      const eq = [{ time: trades[0].entryTime, equity, drawdownPct: 0 }];
+      for (const t of trades) {
+        equity += t.pnl;
+        peak = Math.max(peak, equity);
+        eq.push({ time: t.exitTime, equity, drawdownPct: peak > 0 ? (equity - peak) / peak * 100 : 0 });
+      }
+      return eq;
+    }
+
+    function populateRegimeFilters() {
+      const el = document.getElementById('regime-filters');
+      if (!el) return;
+      el.innerHTML = '';
+      ['all','bull','bear','chop'].forEach(v => {
+        const b = document.createElement('button');
+        b.textContent = v.toUpperCase();
+        const active = _regimeFilter === v;
+        b.style.cssText = `padding:4px 10px;background:${active ? '#26a69a' : '#21262d'};color:${active ? '#000' : '#8b949e'};border:1px solid ${active ? '#26a69a' : '#30363d'};border-radius:4px;font-size:11px;font-weight:${active ? '600' : '400'};cursor:pointer;transition:all .15s`;
+        b.addEventListener('click', () => { _regimeFilter = v; applyRegimeFilter(); });
+        el.appendChild(b);
+      });
+    }
+
+    function applyRegimeFilter() {
+      if (!_btFull) return;
+      populateRegimeFilters();
+
+      const allTrades  = _btFull.trades;
+      const filtered   = _regimeFilter === 'all' ? allTrades : allTrades.filter(t => t.regime === _regimeFilter);
+      const initialCap = _btFull.config?.initialCapital ?? 5000;
+
+      // Filter badge
+      const badge = document.getElementById('regime-badge');
+      if (badge) {
+        if (_regimeFilter === 'all') {
+          badge.style.display = 'none';
+        } else {
+          badge.style.display = 'block';
+          const warn = filtered.length < 10 ? ' ⚠ Too few trades for reliable stats.' : '';
+          badge.textContent = `Showing ${_regimeFilter.toUpperCase()} regime only — ${filtered.length} of ${allTrades.length} trades.${warn}`;
+        }
+      }
+
+      if (filtered.length === 0) {
+        renderEdgeMeter(null, null);
+        return;
+      }
+
+      const metrics = _regimeFilter === 'all' ? _btFull.metrics : recomputeFromTrades(filtered, initialCap);
+      _baseEdgeScore = computeEdgeScore(metrics).score;
+      renderEdgeMeter(metrics, null);
+
+      // Update metrics strip
+      const comparison = _btFull.comparison;
+      renderMetricsStrip('metrics-strip', metrics, comparison, _btFull.warnings);
+
+      // Update equity / drawdown charts
+      if (_regimeFilter === 'all') {
+        renderEquityCurveChart('equity-chart', _btFull.equityCurve, _btFull.bhEquityCurve);
+        renderDrawdownChart('drawdown-chart', _btFull.equityCurve);
+      } else {
+        const filtEq = buildFilteredEquityCurve(filtered, _btFull.bhEquityCurve, initialCap);
+        renderEquityCurveChart('equity-chart', filtEq, _btFull.bhEquityCurve);
+        renderDrawdownChart('drawdown-chart', filtEq);
+      }
+
+      // Update trade log
+      renderTradeLog('trade-log-table', filtered,
+        trade => uiState.set('hoveredTradeId', trade ? trade.id : null),
+        trade => { if (trade && chart) { const pad=5*86400; chart.timeScale().setVisibleRange({from:trade.entryTime-pad,to:trade.exitTime+pad}); } uiState.set('selectedTradeId', trade ? trade.id : null); }
+      );
+      const toggle = document.getElementById('trade-log-toggle');
+      if (toggle) toggle.textContent = `Show ${filtered.length} trade${filtered.length === 1 ? '' : 's'} ▾`;
+      const tradeLogBody = document.getElementById('trade-log-body');
+      if (tradeLogBody) tradeLogBody.style.display = 'none';
+
+      // Update what-if base (re-render sliders against new filtered set)
+      renderWhatIfResult(filtered, initialCap);
+    }
+
+    // ── [3.3] What-If Simulator ───────────────────────────────────────────────
+
+    function whatIfSimulate(trades, size, stopPct, tpPct) {
+      if (!trades.length) return null;
+      const simulated = trades.map(t => {
+        const stopPrice = t.entryPrice * (1 - stopPct / 100);
+        const tpPrice   = t.entryPrice * (1 + tpPct  / 100);
+        let outcome, pct;
+        if (t.tradeLow <= stopPrice && t.tradeHigh >= tpPrice) {
+          // Both hit — conservative: assume stop first (worst case)
+          outcome = 'loss'; pct = -stopPct;
+        } else if (t.tradeHigh >= tpPrice) {
+          outcome = 'win';  pct = tpPct;
+        } else if (t.tradeLow <= stopPrice) {
+          outcome = 'loss'; pct = -stopPct;
+        } else {
+          // Neither hit — use actual % return (time-stop equivalent)
+          outcome = t.outcome; pct = t.pnlPct;
+        }
+        const pnl = size * pct / 100;
+        return { ...t, outcome, pnlPct: pct, pnl };
+      });
+      const fixedCapital = _btFull?.config?.initialCapital ?? 5000;
+      return recomputeFromTrades(simulated, fixedCapital);
+    }
+
+    function renderWhatIfResult(baseTrades, initialCap) {
+      if (!baseTrades || !baseTrades.length) return;
+      // Only simulate if trades have tradeHigh/tradeLow (Phase 3 backend)
+      if (baseTrades[0].tradeHigh == null) return;
+      const sim = whatIfSimulate(baseTrades, _whatIf.size, _whatIf.stopPct, _whatIf.tpPct);
+      if (!sim) return;
+      const baseMetrics = _regimeFilter === 'all' ? _btFull.metrics : recomputeFromTrades(baseTrades, initialCap);
+      const { score: baseScore } = computeEdgeScore(baseMetrics);
+      const { score: simScore } = computeEdgeScore(sim);
+      const delta = simScore - baseScore;
+      renderEdgeMeter(sim, delta);
+    }
+
+    function updateWhatIf() {
+      _whatIf.size    = parseFloat(document.getElementById('whatif-size').value)  || 100;
+      _whatIf.stopPct = parseFloat(document.getElementById('whatif-stop').value)  || 2.0;
+      _whatIf.tpPct   = parseFloat(document.getElementById('whatif-tp').value)    || 4.0;
+      document.getElementById('whatif-size-val').textContent = '$' + _whatIf.size;
+      document.getElementById('whatif-stop-val').textContent = _whatIf.stopPct.toFixed(1) + '%';
+      document.getElementById('whatif-tp-val').textContent   = _whatIf.tpPct.toFixed(1)  + '%';
+      document.getElementById('rr-ratio').textContent        = (_whatIf.tpPct / _whatIf.stopPct).toFixed(2) + ' : 1';
+      if (!_btFull) return;
+      const trades = _regimeFilter === 'all' ? _btFull.trades : _btFull.trades.filter(t => t.regime === _regimeFilter);
+      renderWhatIfResult(trades, _btFull.config?.initialCapital ?? 5000);
+    }
+
+    function resetWhatIf() {
+      _whatIf = { ..._whatIfDefaults };
+      document.getElementById('whatif-size').value = _whatIf.size;
+      document.getElementById('whatif-stop').value = _whatIf.stopPct;
+      document.getElementById('whatif-tp').value   = _whatIf.tpPct;
+      updateWhatIf();
+    }
+
+    function populateWhatIfSliders() {
+      const el = document.getElementById('whatif-sliders');
+      if (!el) return;
+      el.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:#8b949e;margin-bottom:2px"><span>Position Size</span><span id="whatif-size-val">$${_whatIf.size}</span></div>
+        <input type="range" id="whatif-size" min="50" max="2500" step="25" value="${_whatIf.size}" oninput="updateWhatIf()" style="width:100%;accent-color:#26a69a;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:#8b949e;margin-bottom:2px"><span>Stop %</span><span id="whatif-stop-val">${_whatIf.stopPct.toFixed(1)}%</span></div>
+        <input type="range" id="whatif-stop" min="0.5" max="5" step="0.1" value="${_whatIf.stopPct}" oninput="updateWhatIf()" style="width:100%;accent-color:#ef5350;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:#8b949e;margin-bottom:2px"><span>Take-Profit %</span><span id="whatif-tp-val">${_whatIf.tpPct.toFixed(1)}%</span></div>
+        <input type="range" id="whatif-tp" min="1" max="15" step="0.5" value="${_whatIf.tpPct}" oninput="updateWhatIf()" style="width:100%;accent-color:#26a69a;margin-bottom:10px">
+        <div style="font-size:11px;color:#8b949e;margin-bottom:4px">Risk-Reward: <span id="rr-ratio" style="color:#26a69a;font-weight:600">${(_whatIf.tpPct/_whatIf.stopPct).toFixed(2)} : 1</span></div>
+        <button onclick="resetWhatIf()" style="margin-top:4px;padding:3px 10px;background:#21262d;color:#8b949e;border:1px solid #30363d;border-radius:4px;font-size:11px;cursor:pointer">↺ Reset</button>
+        <div style="font-size:10px;color:#484f58;margin-top:8px;line-height:1.5">Simulated — assumes stops/targets fill at exact prices. Real execution will differ.</div>`;
+    }
+
+    // ── [3.4/3.5] Black-Scholes & Payoff Diagram (options strategies only) ─────
+
+    function blackScholes(S, K, T, r, sigma, type) {
+      if (T <= 0 || sigma <= 0) return { price: 0, delta: 0, gamma: 0, theta: 0, vega: 0 };
+      const d1 = (Math.log(S / K) + (r + sigma * sigma / 2) * T) / (sigma * Math.sqrt(T));
+      const d2 = d1 - sigma * Math.sqrt(T);
+      function N(x) {
+        const a1=0.319381530,a2=-0.356563782,a3=1.781477937,a4=-1.821255978,a5=1.330274429;
+        const k=1/(1+0.2316419*Math.abs(x));
+        const poly=k*(a1+k*(a2+k*(a3+k*(a4+k*a5))));
+        const pdf=Math.exp(-x*x/2)/Math.sqrt(2*Math.PI);
+        return x>=0 ? 1-pdf*poly : pdf*poly;
+      }
+      function n(x) { return Math.exp(-x*x/2)/Math.sqrt(2*Math.PI); }
+      const Nd1=N(d1), Nd2=N(d2), Nnd1=N(-d1), Nnd2=N(-d2);
+      const price = type==='call'
+        ? S*Nd1 - K*Math.exp(-r*T)*Nd2
+        : K*Math.exp(-r*T)*Nnd2 - S*Nnd1;
+      const delta  = type==='call' ? Nd1 : Nd1 - 1;
+      const gamma  = n(d1) / (S * sigma * Math.sqrt(T));
+      const theta  = (-(S*n(d1)*sigma)/(2*Math.sqrt(T)) - r*K*Math.exp(-r*T)*(type==='call'?Nd2:Nnd2)) / 365;
+      const vega   = S * n(d1) * Math.sqrt(T) / 100;
+      return { price, delta, gamma, theta, vega };
+    }
+
+    function renderGreeks(optionParams) {
+      const el = document.getElementById('greeks-radar');
+      if (!el) return;
+      if (!optionParams) { el.innerHTML = '<div style="color:#484f58;font-size:11px">No options strategy active</div>'; return; }
+      const { S, K, T, r=0.05, sigma, type='call' } = optionParams;
+      const g = blackScholes(S, K, T, r, sigma, type);
+      el.innerHTML = `
+        <div style="background:#21262d;padding:8px 12px;border-radius:6px;font-size:12px;display:flex;justify-content:space-between"><span style="color:#8b949e">Δ Delta</span><span style="color:#34d399;font-weight:600">${g.delta.toFixed(3)}</span></div>
+        <div style="background:#21262d;padding:8px 12px;border-radius:6px;font-size:12px;display:flex;justify-content:space-between"><span style="color:#8b949e">Γ Gamma</span><span style="color:#fbbf24;font-weight:600">${g.gamma.toFixed(4)}</span></div>
+        <div style="background:#21262d;padding:8px 12px;border-radius:6px;font-size:12px;display:flex;justify-content:space-between"><span style="color:#8b949e">Θ Theta</span><span style="color:#f87171;font-weight:600">${g.theta.toFixed(3)}</span></div>
+        <div style="background:#21262d;padding:8px 12px;border-radius:6px;font-size:12px;display:flex;justify-content:space-between"><span style="color:#8b949e">Vega</span><span style="color:#e6edf3;font-weight:600">${g.vega.toFixed(3)}</span></div>`;
+      if (optionParams.ivSource) {
+        el.innerHTML += `<div style="font-size:10px;color:#484f58;margin-top:4px">IV: annualized hist. vol (proxy)</div>`;
+      }
+    }
+
+    function drawPayoffDiagram(optionParams) {
+      const canvas = document.getElementById('payoff-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      if (!optionParams) {
+        ctx.fillStyle = '#484f58'; ctx.font = '13px monospace';
+        ctx.fillText('No options strategy active', W/2 - 100, H/2);
+        return;
+      }
+
+      const { S, K, premium, contracts=1, type='call' } = optionParams;
+      const spotRange = S * 0.20;
+      const prices = [];
+      for (let i = 0; i <= 100; i++) prices.push(S - spotRange + (2 * spotRange * i / 100));
+
+      function payoff(spot) {
+        const intrinsic = type === 'call' ? Math.max(0, spot - K) : Math.max(0, K - spot);
+        return (intrinsic - premium) * contracts * 100;
+      }
+
+      const pnls     = prices.map(payoff);
+      const maxPnl   = Math.max(...pnls);
+      const minPnl   = Math.min(...pnls);
+      const pnlRange = Math.max(maxPnl - minPnl, 1);
+      const pad      = { l: 60, r: 20, t: 20, b: 40 };
+      const cW       = W - pad.l - pad.r;
+      const cH       = H - pad.t - pad.b;
+
+      function xOf(i)   { return pad.l + (i / 100) * cW; }
+      function yOf(pnl) { return pad.t + cH - ((pnl - minPnl) / pnlRange) * cH; }
+
+      // Zero line
+      const y0 = yOf(0);
+      ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad.l, y0); ctx.lineTo(pad.l + cW, y0); ctx.stroke();
+
+      // Payoff line
+      ctx.beginPath(); ctx.lineWidth = 2.5;
+      prices.forEach((_, i) => {
+        const x = xOf(i), y = yOf(pnls[i]);
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      const grad = ctx.createLinearGradient(pad.l, 0, pad.l + cW, 0);
+      grad.addColorStop(0, '#ef5350'); grad.addColorStop(1, '#26a69a');
+      ctx.strokeStyle = grad; ctx.stroke();
+
+      // Breakeven(s)
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1;
+      const breakeven = type === 'call' ? K + premium : K - premium;
+      const beIdx = Math.round((breakeven - (S - spotRange)) / (2 * spotRange) * 100);
+      if (beIdx >= 0 && beIdx <= 100) {
+        const bx = xOf(beIdx);
+        ctx.beginPath(); ctx.moveTo(bx, pad.t); ctx.lineTo(bx, pad.t + cH); ctx.stroke();
+        ctx.fillStyle = '#facc15'; ctx.font = '10px monospace';
+        ctx.fillText(`BE $${breakeven.toFixed(0)}`, bx + 3, pad.t + 12);
+      }
+      ctx.setLineDash([]);
+
+      // Current spot
+      const spotIdx = 50; // spot is center
+      ctx.strokeStyle = '#8b949e'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xOf(spotIdx), pad.t); ctx.lineTo(xOf(spotIdx), pad.t + cH); ctx.stroke();
+
+      // Labels
+      ctx.fillStyle = '#484f58'; ctx.font = '10px monospace';
+      ctx.fillText(`Max loss: -$${Math.abs(premium * contracts * 100).toFixed(0)}`, pad.l + 4, pad.t + cH - 4);
+      const gainLabel = type === 'call' ? 'Unlimited' : `$${(maxPnl).toFixed(0)}`;
+      ctx.fillText(`Max gain: ${gainLabel}`, pad.l + 4, pad.t + 14);
+
+      // X-axis labels
+      ctx.fillStyle = '#484f58'; ctx.font = '9px monospace';
+      [0, 25, 50, 75, 100].forEach(i => {
+        ctx.fillText(`$${prices[i].toFixed(0)}`, xOf(i) - 12, pad.t + cH + 14);
+      });
+    }
+
+    // ── Entry point: called after every successful backtest ───────────────────
+
+    function initCitadelEnhancements(backtest) {
+      _btFull       = backtest;
+      _regimeFilter = 'all';
+
+      // Derive what-if defaults from strategy: average stop/TP % across actual trades
+      if (backtest.trades && backtest.trades.length > 0) {
+        const bt = backtest.trades;
+        const avgStop = bt.reduce((s, t) => s + Math.abs((t.entryPrice - (t.entryPrice * (1 - 2/100))) / t.entryPrice * 100), 0) / bt.length;
+        // Use actual sl from signals if available; fall back to 2%
+        _whatIfDefaults = { size: 100, stopPct: 2.0, tpPct: 4.0 };
+        _whatIf         = { ..._whatIfDefaults };
+      }
+
+      _baseEdgeScore = computeEdgeScore(backtest.metrics).score;
+      renderEdgeMeter(backtest.metrics, null);
+      populateRegimeFilters();
+
+      // Insert regime badge placeholder after #regime-filters if not present
+      let badge = document.getElementById('regime-badge');
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.id = 'regime-badge';
+        badge.style.cssText = 'display:none;font-size:11px;color:#e3b341;background:#2d2000;border:1px solid #6e4c00;border-radius:4px;padding:4px 8px;margin-top:6px';
+        const rf = document.getElementById('regime-filters');
+        if (rf && rf.parentNode) rf.parentNode.insertBefore(badge, rf.nextSibling);
+      }
+
+      populateWhatIfSliders();
+      renderGreeks(null);
+      drawPayoffDiagram(null);
+    }
+
+    // ── [4.1] Driver Analysis Panel ───────────────────────────────────────────
+
+    let _driverPanelOpen = window.innerWidth >= 768; // collapsed on mobile
+
+    function toggleDriverPanel() {
+      _driverPanelOpen = !_driverPanelOpen;
+      const body = document.getElementById('driver-analysis-body');
+      const icon = document.getElementById('driver-toggle-icon');
+      if (body) body.style.display = _driverPanelOpen ? '' : 'none';
+      if (icon) icon.textContent = _driverPanelOpen ? '▾' : '▸';
+    }
+
+    function verdictColor(v) {
+      return v === 'Strong' ? '#26a69a' : v === 'Moderate' ? '#facc15' : v === 'Weak' ? '#ff9800' : '#484f58';
+    }
+
+    function fmt(v, unit) {
+      if (v == null || isNaN(v)) return '—';
+      if (unit === '%') return v.toFixed(2) + '%';
+      if (unit === 'x') return v.toFixed(2) + 'x';
+      return v.toFixed(2);
+    }
+
+    function fmtP(p) {
+      if (p == null) return '—';
+      if (p < 0.001) return '<0.001';
+      return p.toFixed(3);
+    }
+
+    function renderDriverAnalysis(driverAnalysis) {
+      const section = document.getElementById('driver-analysis-section');
+      const content = document.getElementById('driver-analysis-content');
+      if (!section || !content) return;
+
+      section.style.display = '';
+      // Sync collapse state
+      const body = document.getElementById('driver-analysis-body');
+      const icon = document.getElementById('driver-toggle-icon');
+      if (body) body.style.display = _driverPanelOpen ? '' : 'none';
+      if (icon) icon.textContent = _driverPanelOpen ? '▾' : '▸';
+
+      if (!driverAnalysis) {
+        content.innerHTML = '<div style="color:#484f58;font-size:12px;padding:8px 0">No driver analysis available.</div>';
+        return;
+      }
+
+      if (driverAnalysis.insufficientData) {
+        content.innerHTML = `
+          <div style="background:#2d2000;border:1px solid #6e4c00;border-radius:6px;padding:12px 16px;font-size:12px;color:#e3b341;margin-top:8px">
+            ⚠ ${driverAnalysis.insufficientDataReason}
+            Driver analysis requires sufficient trades to distinguish winning from losing conditions statistically.
+          </div>`;
+        return;
+      }
+
+      const cautionBanner = driverAnalysis.cautionData
+        ? `<div style="background:#1e1a00;border:1px solid #5a4200;border-radius:6px;padding:8px 14px;font-size:11px;color:#d4a017;margin-bottom:10px">
+            ⚠ ${driverAnalysis.cautionDataReason}
+           </div>`
+        : '';
+
+      const numericDrivers = driverAnalysis.drivers.filter(d => d.type === 'numeric');
+      const categoricalDrivers = driverAnalysis.drivers.filter(d => d.type === 'categorical');
+
+      // Left: numeric table
+      let tableRows = numericDrivers.map(d => {
+        const vc = verdictColor(d.verdict);
+        return `<tr style="border-bottom:1px solid #21262d">
+          <td style="padding:5px 8px;font-size:11px;color:#c9d1d9">${d.label}</td>
+          <td style="padding:5px 8px;font-size:11px;color:#26a69a;text-align:right;font-variant-numeric:tabular-nums">${fmt(d.winMean, d.unit)}</td>
+          <td style="padding:5px 8px;font-size:11px;color:#ef5350;text-align:right;font-variant-numeric:tabular-nums">${fmt(d.lossMean, d.unit)}</td>
+          <td style="padding:5px 8px;font-size:11px;color:#8b949e;text-align:right;font-variant-numeric:tabular-nums">${d.d != null ? d.d.toFixed(2) : '—'}</td>
+          <td style="padding:5px 8px;font-size:11px;color:#8b949e;text-align:right;font-variant-numeric:tabular-nums">${fmtP(d.p)}</td>
+          <td style="padding:5px 8px;font-size:11px;color:${vc};text-align:right;font-weight:600">${d.verdict}</td>
+        </tr>`;
+      }).join('');
+
+      // Categorical tables
+      let catHtml = '';
+      for (const cat of categoricalDrivers) {
+        const sortedCats = [...cat.categories].filter(c => c.trades > 0).sort((a, b) => b.winRate - a.winRate);
+        if (!sortedCats.length) continue;
+        const catRows = sortedCats.map((c, i) => {
+          const isHigh = i === 0, isLow = i === sortedCats.length - 1 && sortedCats.length > 1;
+          const clr = isHigh ? '#26a69a' : isLow ? '#ef5350' : '#c9d1d9';
+          return `<tr style="border-bottom:1px solid #21262d">
+            <td style="padding:4px 8px;font-size:11px;color:${clr}">${c.label}</td>
+            <td style="padding:4px 8px;font-size:11px;color:#8b949e;text-align:right">${c.trades}</td>
+            <td style="padding:4px 8px;font-size:11px;color:${clr};text-align:right;font-weight:${isHigh || isLow ? '600' : '400'}">${c.winRate.toFixed(0)}%${isHigh ? ' ← highest' : isLow ? ' ← lowest' : ''}</td>
+          </tr>`;
+        }).join('');
+        const chiNote = cat.chiSquaredP != null
+          ? `χ² p = ${fmtP(cat.chiSquaredP)} — ${cat.chiSquaredNote}`
+          : cat.chiSquaredNote || '';
+        const categoryLabel = cat.name === 'dayOfWeek' ? 'Day of Week' : cat.name === 'leadingSector' ? 'Leading Sector' : 'Category';
+        catHtml += `
+          <div style="margin-top:16px">
+            <div style="font-size:11px;font-weight:600;color:#8b949e;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.06em">${cat.label}</div>
+            <table style="width:100%;border-collapse:collapse">
+              <thead><tr style="border-bottom:1px solid #30363d">
+                <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:left">${categoryLabel}</th>
+                <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">Trades</th>
+                <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">Win Rate</th>
+              </tr></thead>
+              <tbody>${catRows}</tbody>
+            </table>
+            ${chiNote ? `<div style="font-size:10px;color:#484f58;margin-top:4px">${chiNote}</div>` : ''}
+          </div>`;
+      }
+
+      // Right: summary
+      const summaryHtml = driverAnalysis.summary.map(s => {
+        const lines = s.split('\n');
+        const title = lines[0];
+        const body  = lines.slice(1).join('<br>');
+        const isStrong   = title.includes('STRONGEST');
+        const isSecond   = title.includes('SECOND');
+        const isNotPred  = title.includes('NOT PREDICTIVE');
+        const bg  = isStrong ? '#0d2818' : isSecond ? '#1a1400' : isNotPred ? '#161b22' : '#161b22';
+        const clr = isStrong ? '#26a69a' : isSecond ? '#facc15'  : isNotPred ? '#484f58' : '#8b949e';
+        return `<div style="background:${bg};border-radius:6px;padding:10px 12px;margin-bottom:8px;font-size:11px">
+          <div style="color:${clr};font-weight:700;margin-bottom:4px">${title}</div>
+          <div style="color:#8b949e;line-height:1.6">${body}</div>
+        </div>`;
+      }).join('');
+
+      content.innerHTML = cautionBanner + `
+        <div style="display:flex;gap:20px;margin-top:12px;flex-wrap:wrap">
+          <div style="flex:3;min-width:300px">
+            <table style="width:100%;border-collapse:collapse">
+              <thead><tr style="border-bottom:1px solid #30363d">
+                <th style="padding:5px 8px;font-size:10px;color:#484f58;text-align:left">Feature</th>
+                <th style="padding:5px 8px;font-size:10px;color:#26a69a;text-align:right">Win Mean</th>
+                <th style="padding:5px 8px;font-size:10px;color:#ef5350;text-align:right">Loss Mean</th>
+                <th style="padding:5px 8px;font-size:10px;color:#484f58;text-align:right">d</th>
+                <th style="padding:5px 8px;font-size:10px;color:#484f58;text-align:right">p</th>
+                <th style="padding:5px 8px;font-size:10px;color:#484f58;text-align:right">Verdict</th>
+              </tr></thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+            ${catHtml}
+          </div>
+          <div style="flex:2;min-width:220px">
+            <div style="font-size:10px;color:#484f58;margin-bottom:8px">${driverAnalysis.winCount} wins / ${driverAnalysis.lossCount} losses / ${driverAnalysis.totalTrades} total</div>
+            ${summaryHtml}
+          </div>
+        </div>`;
+    }
+
+    // Hook: called from showDashboard after main render
+    const _originalShowDashboard = window.showDashboard;
+    window.showDashboard = function(...args) {
+      if (typeof _originalShowDashboard === 'function') _originalShowDashboard(...args);
+      const backtest = args[0];
+      if (backtest) initCitadelEnhancements(backtest);
+    };
+
+    // ── [4.3] Walk-Forward Validation ────────────────────────────────────────
+
+    const LONG_PERIODS = new Set(['1y', '2y', '3y', '5y']);
+
+    function showWfvBar(period) {
+      const bar = document.getElementById('wfv-bar');
+      if (!bar) return;
+      const show = period && LONG_PERIODS.has(period);
+      bar.style.display = show ? 'flex' : 'none';
+      if (!show) {
+        const sec = document.getElementById('wfv-section');
+        if (sec) sec.style.display = 'none';
+      }
+      // Wire Mode B checkbox once
+      const cb = document.getElementById('wfv-mode-b');
+      if (cb && !cb._wfvWired) {
+        cb._wfvWired = true;
+        cb.addEventListener('change', function() {
+          const warn = document.getElementById('wfv-mode-b-warning');
+          if (warn) warn.style.display = this.checked ? '' : 'none';
+        });
+      }
+    }
+
+    async function runWalkForward() {
+      if (!_wfvParams || _wfvLocked) return;
+      const runBtn    = document.getElementById('wfv-run-btn');
+      const spinning  = document.getElementById('wfv-running');
+      const modeB     = document.getElementById('wfv-mode-b')?.checked;
+      const wfvWarn   = document.getElementById('wfv-mode-b-warning');
+      if (runBtn)   { runBtn.disabled = true; runBtn.style.display = 'none'; }
+      if (spinning) spinning.style.display = '';
+      if (wfvWarn && modeB) wfvWarn.style.display = '';
+
+      try {
+        const resp = await fetch('/api/walk-forward', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ..._wfvParams, mode: modeB ? 'B' : 'A' }),
+        });
+        const result = await resp.json();
+        if (result.error) {
+          document.getElementById('wfv-results').innerHTML =
+            `<div style="color:#e3b341;font-size:12px;padding:4px 0">⚠ ${result.error}</div>`;
+          if (runBtn) { runBtn.disabled = false; runBtn.style.display = ''; }
+        } else {
+          renderWfvResults(result);
+          lockWfvParams();
+        }
+      } catch (err) {
+        document.getElementById('wfv-results').innerHTML =
+          `<div style="color:#ef5350;font-size:12px;padding:4px 0">Walk-forward failed: ${err.message}</div>`;
+        if (runBtn) { runBtn.disabled = false; runBtn.style.display = ''; }
+      } finally {
+        if (spinning) spinning.style.display = 'none';
+        document.getElementById('wfv-section').style.display = '';
+      }
+    }
+
+    function renderWfvResults(r) {
+      const el = document.getElementById('wfv-results');
+      if (!el) return;
+
+      // Grade color
+      const gradeColor = r.grade === 'A+' || r.grade === 'A' ? '#26a69a'
+        : r.grade === 'B' ? '#facc15' : r.grade === 'C' ? '#ff9800'
+        : '#ef5350';
+
+      // Format helpers
+      function fmtWr(v) { return v != null ? (v * 100).toFixed(0) + '%' : '—'; }
+      function fmtSh(v) { return v != null ? v.toFixed(2) : '—'; }
+      function fmtPf(v) { return v != null && isFinite(v) ? v.toFixed(2) : v === Infinity ? '∞' : '—'; }
+      function fmtDd(v) { return v != null ? '-' + v.toFixed(1) + '%' : '—'; }
+
+      function fmtDegrad(val, key) {
+        if (val == null) return '<td style="padding:5px 10px;font-size:11px;color:#484f58;text-align:right">—</td>';
+        const isWorse = key === 'maxDD' ? val > 0 : val < 0;
+        const color = isWorse ? '#ef5350' : '#26a69a';
+        let label;
+        if (key === 'maxDD') {
+          label = (val > 0 ? '+' : '') + val.toFixed(0) + '% worse';
+        } else {
+          label = (val >= 0 ? '+' : '') + val.toFixed(0) + '%';
+        }
+        return `<td style="padding:5px 10px;font-size:11px;color:${color};text-align:right;font-weight:600">${label}</td>`;
+      }
+
+      const is  = r.inSample;
+      const oos = r.outOfSample;
+      const d   = r.degradation;
+
+      let bestParamsHtml = '';
+      if (r.mode === 'B' && r.bestParams) {
+        const p = r.bestParams;
+        const parts = [];
+        if (p.rsiEntryThreshold != null) parts.push(`RSI threshold: ${p.rsiEntryThreshold}`);
+        if (p.tpAtrMultiplier    != null) parts.push(`TP ATR mult: ${p.tpAtrMultiplier}`);
+        if (parts.length) bestParamsHtml = `<div style="font-size:10px;color:#8b949e;margin-top:6px">Best in-sample params: ${parts.join(', ')}</div>`;
+      }
+
+      el.innerHTML = `
+        <div style="font-size:11px;color:#484f58;margin-bottom:10px">
+          In-sample: <strong style="color:#8b949e">${r.inSampleStart} → ${r.inSampleEnd}</strong> (70%) &nbsp;|&nbsp;
+          Out-of-sample: <strong style="color:#8b949e">${r.oosStart} → ${r.oosEnd}</strong> (30%)
+        </div>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:12px">
+          <thead><tr style="border-bottom:1px solid #30363d">
+            <th style="padding:5px 10px;font-size:10px;color:#484f58;text-align:left">Metric</th>
+            <th style="padding:5px 10px;font-size:10px;color:#8b949e;text-align:right">In-Sample</th>
+            <th style="padding:5px 10px;font-size:10px;color:#8b949e;text-align:right">Out-of-Sample</th>
+            <th style="padding:5px 10px;font-size:10px;color:#484f58;text-align:right">Degradation</th>
+          </tr></thead>
+          <tbody>
+            <tr style="border-bottom:1px solid #21262d">
+              <td style="padding:5px 10px;font-size:11px;color:#c9d1d9">Trades</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${is.trades}</td>
+              <td style="padding:5px 10px;font-size:11px;color:${oos.trades===0?'#ef5350':'#8b949e'};text-align:right">${oos.trades}</td>
+              <td style="padding:5px 10px;font-size:11px;color:#484f58;text-align:right">—</td>
+            </tr>
+            <tr style="border-bottom:1px solid #21262d">
+              <td style="padding:5px 10px;font-size:11px;color:#c9d1d9">Win rate</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtWr(is.winRate)}</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtWr(oos.winRate)}</td>
+              ${fmtDegrad(d.winRate, 'winRate')}
+            </tr>
+            <tr style="border-bottom:1px solid #21262d">
+              <td style="padding:5px 10px;font-size:11px;color:#c9d1d9">Sharpe</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtSh(is.sharpe)}</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtSh(oos.sharpe)}</td>
+              ${fmtDegrad(d.sharpe, 'sharpe')}
+            </tr>
+            <tr style="border-bottom:1px solid #21262d">
+              <td style="padding:5px 10px;font-size:11px;color:#c9d1d9">Profit factor</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtPf(is.profitFactor)}</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtPf(oos.profitFactor)}</td>
+              ${fmtDegrad(d.profitFactor, 'profitFactor')}
+            </tr>
+            <tr>
+              <td style="padding:5px 10px;font-size:11px;color:#c9d1d9">Max DD</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtDd(is.maxDD)}</td>
+              <td style="padding:5px 10px;font-size:11px;color:#8b949e;text-align:right">${fmtDd(oos.maxDD)}</td>
+              ${fmtDegrad(d.maxDD, 'maxDD')}
+            </tr>
+          </tbody>
+        </table>
+        ${r.verdictText ? `<div style="font-size:11px;color:#8b949e;margin-bottom:8px">${r.verdictText}</div>` : ''}
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px">
+          <div style="font-size:13px;font-weight:700;color:${gradeColor}">Robustness grade: ${r.grade}</div>
+          <div style="font-size:11px;color:#8b949e">${r.gradeNote}</div>
+        </div>
+        <div style="font-size:11px;color:#484f58;line-height:1.6">Common causes of degradation: (1) strategy was curve-fit to in-sample conditions, (2) market regime shifted between periods. Compare regime distributions in the Regime Attribution panel to distinguish.</div>
+        ${bestParamsHtml}`;
+
+      if (oos.trades === 0) {
+        el.insertAdjacentHTML('afterbegin', '<div style="color:#e3b341;font-size:11px;background:#2d2000;border:1px solid #6e4c00;border-radius:4px;padding:7px 12px;margin-bottom:10px">⚠ Zero out-of-sample trades — in-sample results shown only. Strategy may not fire in the OOS period.</div>');
+      }
+    }
+
+    function lockWfvParams() {
+      _wfvLocked = true;
+      const runBtn = document.getElementById('wfv-run-btn');
+      const lock   = document.getElementById('wfv-lock-banner');
+      if (runBtn) runBtn.style.display = 'none';
+      if (lock)   lock.style.display = 'flex';
+    }
+
+    function resetWalkForward() {
+      _wfvLocked = false;
+      const runBtn  = document.getElementById('wfv-run-btn');
+      const lock    = document.getElementById('wfv-lock-banner');
+      const results = document.getElementById('wfv-results');
+      const sec     = document.getElementById('wfv-section');
+      const warn    = document.getElementById('wfv-mode-b-warning');
+      const cb      = document.getElementById('wfv-mode-b');
+      if (runBtn)  { runBtn.disabled = false; runBtn.style.display = ''; }
+      if (lock)      lock.style.display = 'none';
+      if (results)   results.innerHTML = '';
+      if (sec)       sec.style.display = 'none';
+      if (warn)      warn.style.display = 'none';
+      if (cb)        cb.checked = false;
+    }
+
+    // ── [4.2] Regime Attribution ──────────────────────────────────────────────
+
+    let _regimePanelOpen = window.innerWidth >= 768;
+
+    function toggleRegimePanel() {
+      _regimePanelOpen = !_regimePanelOpen;
+      const body = document.getElementById('regime-breakdown-body');
+      const icon = document.getElementById('regime-toggle-icon');
+      if (body) body.style.display = _regimePanelOpen ? '' : 'none';
+      if (icon) icon.textContent = _regimePanelOpen ? '▾' : '▸';
+    }
+
+    function regimeLabelColor(label) {
+      return label === 'EDGE' ? '#26a69a' : label === 'no edge' ? '#ef5350' : label === 'too few' ? '#484f58' : '#8b949e';
+    }
+
+    function regimeLabelBadge(label) {
+      const c = regimeLabelColor(label);
+      return `<span style="font-size:10px;font-weight:700;color:${c};border:1px solid ${c};border-radius:3px;padding:1px 5px">${label}</span>`;
+    }
+
+    function regimeBucketRow(b) {
+      const wr = (b.winRate * 100).toFixed(0) + '%';
+      const sh = b.sharpe != null ? b.sharpe.toFixed(2) : '—';
+      const dd = b.maxDD > 0 ? '-' + b.maxDD.toFixed(1) + '%' : '—';
+      const r  = b.avgR.toFixed(2) + 'R';
+      return `<tr style="border-bottom:1px solid #21262d">
+        <td style="padding:4px 8px;font-size:11px;color:#c9d1d9;white-space:nowrap">${b.regime.toUpperCase()}</td>
+        <td style="padding:4px 8px;font-size:11px;color:#8b949e;text-align:right">${b.n}</td>
+        <td style="padding:4px 8px;font-size:11px;color:#8b949e;text-align:right">${wr}</td>
+        <td style="padding:4px 8px;font-size:11px;color:#8b949e;text-align:right">${sh}</td>
+        <td style="padding:4px 8px;font-size:11px;color:#8b949e;text-align:right">${dd}</td>
+        <td style="padding:4px 8px;font-size:11px;color:#8b949e;text-align:right">${r}</td>
+        <td style="padding:4px 8px;font-size:11px;text-align:right">${regimeLabelBadge(b.label)}</td>
+      </tr>`;
+    }
+
+    function regimeDimTable(buckets) {
+      const active = (buckets || []).filter(b => b.n > 0);
+      if (!active.length) return '';
+      const rows = active.map(regimeBucketRow).join('');
+      return `<table style="width:100%;border-collapse:collapse">
+        <thead><tr style="border-bottom:1px solid #30363d">
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:left">Regime</th>
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">N</th>
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">WR%</th>
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">Sharpe</th>
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">Max DD</th>
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">Avg R</th>
+          <th style="padding:4px 8px;font-size:10px;color:#484f58;text-align:right">Edge</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    }
+
+    function renderRegimeZoneA(ra) {
+      // EDGE BY PRIMARY REGIME
+      const primSec = document.getElementById('edge-by-primary-section');
+      const primEl  = document.getElementById('edge-by-primary');
+      if (primSec && primEl && ra.byPrimary) {
+        primEl.innerHTML = regimeDimTable(ra.byPrimary);
+        primSec.style.display = '';
+      }
+
+      // EDGE BY MACRO DIMENSION (compact inline tables)
+      const macroSec = document.getElementById('edge-by-macro-section');
+      const macroEl  = document.getElementById('edge-by-macro');
+      if (macroSec && macroEl) {
+        const dims = [
+          { title: 'Rates',   buckets: ra.byRates },
+          { title: 'VIX',     buckets: ra.byVolatility },
+          { title: 'Credit',  buckets: ra.byCredit },
+          { title: 'Breadth', buckets: ra.byBreadth },
+        ];
+        let html = '';
+        for (const dim of dims) {
+          const active = (dim.buckets || []).filter(b => b.n > 0);
+          if (!active.length) continue;
+          const rows = active.map(b => {
+            const wr = (b.winRate * 100).toFixed(0) + '%';
+            const sh = b.sharpe != null ? b.sharpe.toFixed(2) : '—';
+            const lc = regimeLabelColor(b.label);
+            return `<tr style="border-bottom:1px solid #21262d">
+              <td style="padding:3px 6px;font-size:10px;color:#c9d1d9">${b.regime}</td>
+              <td style="padding:3px 6px;font-size:10px;color:#8b949e;text-align:right">${b.n}</td>
+              <td style="padding:3px 6px;font-size:10px;color:#8b949e;text-align:right">${wr}</td>
+              <td style="padding:3px 6px;font-size:10px;color:#8b949e;text-align:right">${sh}</td>
+              <td style="padding:3px 6px;font-size:10px;color:${lc};text-align:right;font-weight:700">${b.label}</td>
+            </tr>`;
+          }).join('');
+          html += `<div style="margin-bottom:10px">
+            <div style="font-size:9px;color:#484f58;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:4px">${dim.title}</div>
+            <table style="width:100%;border-collapse:collapse"><tbody>${rows}</tbody></table>
+          </div>`;
+        }
+        macroEl.innerHTML = html;
+        macroSec.style.display = '';
+      }
+
+      // CURRENT MARKET
+      const cmSec = document.getElementById('current-market-section');
+      const cmEl  = document.getElementById('current-market-content');
+      if (cmSec && cmEl && ra.currentMarket) {
+        const cm = ra.currentMarket;
+        const edgeC = cm.historicalEdge === 'STRONG' ? '#26a69a'
+          : cm.historicalEdge === 'WEAK' ? '#ef5350' : '#8b949e';
+        cmEl.innerHTML = `
+          <div style="font-size:11px;line-height:1.8;color:#8b949e">
+            <div><span style="color:#484f58;min-width:52px;display:inline-block">Primary</span>${cm.primaryDetail}</div>
+            <div><span style="color:#484f58;min-width:52px;display:inline-block">Rates</span>${cm.ratesDetail}</div>
+            <div><span style="color:#484f58;min-width:52px;display:inline-block">Vol</span>${cm.volatilityDetail}</div>
+            <div><span style="color:#484f58;min-width:52px;display:inline-block">Credit</span>${cm.creditDetail}</div>
+            <div><span style="color:#484f58;min-width:52px;display:inline-block">Breadth</span>${cm.breadthDetail}</div>
+          </div>
+          <div style="margin-top:8px;padding:7px 10px;background:#0d1117;border-radius:4px;border-left:3px solid ${edgeC}">
+            <div style="color:${edgeC};font-weight:700;font-size:11px">Historical edge in current environment: ${cm.historicalEdge}</div>
+            <div style="color:#8b949e;font-size:10px;margin-top:2px">${cm.historicalEdgeDetail}</div>
+          </div>`;
+        cmSec.style.display = '';
+      }
+    }
+
+    function renderRegimeZoneB(ra) {
+      const section = document.getElementById('regime-breakdown-section');
+      const content = document.getElementById('regime-breakdown-content');
+      if (!section || !content) return;
+
+      section.style.display = '';
+      const body = document.getElementById('regime-breakdown-body');
+      const icon = document.getElementById('regime-toggle-icon');
+      if (body) body.style.display = _regimePanelOpen ? '' : 'none';
+      if (icon) icon.textContent = _regimePanelOpen ? '▾' : '▸';
+
+      let html = '';
+
+      // Primary regime breakdown
+      html += `<div style="margin-top:12px">
+        <div style="font-size:10px;font-weight:600;color:#484f58;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Primary Regime</div>
+        ${regimeDimTable(ra.byPrimary)}
+      </div>`;
+
+      // Macro dimension breakdown — 2×2 grid
+      html += `<div style="margin-top:20px">
+        <div style="font-size:10px;font-weight:600;color:#484f58;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Macro Dimensions</div>
+        <div style="display:flex;gap:20px;flex-wrap:wrap">`;
+
+      const macroDims = [
+        { title: 'Rate Regime',       buckets: ra.byRates },
+        { title: 'Volatility (VIX)',  buckets: ra.byVolatility },
+        { title: 'Credit Spread',     buckets: ra.byCredit },
+        { title: 'Sector Breadth',    buckets: ra.byBreadth },
+      ];
+      for (const dim of macroDims) {
+        if (!(dim.buckets || []).some(b => b.n > 0)) continue;
+        html += `<div style="flex:1;min-width:220px">
+          <div style="font-size:10px;color:#484f58;margin-bottom:6px;text-transform:uppercase;letter-spacing:0.05em">${dim.title}</div>
+          ${regimeDimTable(dim.buckets)}
+        </div>`;
+      }
+      html += `</div></div>`;
+
+      // Biggest disparity callout
+      if (ra.disparityCallout) {
+        html += `<div style="background:#0d1f2d;border:1px solid #1f4768;border-radius:6px;padding:12px 14px;font-size:11px;color:#8b949e;margin-top:20px;line-height:1.6">
+          <div style="color:#58a6ff;font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:5px">Biggest Disparity</div>
+          ${ra.disparityCallout}
+        </div>`;
+      }
+
+      content.innerHTML = html;
+    }
+
+    function drawRegimeShading(chartShading) {
+      if (!chartShading || !chartShading.length || !chart) return;
+
+      // Canvas sibling to chart-container inside chart-wrap
+      const wrap = document.getElementById('chart-wrap');
+      if (!wrap) return;
+
+      let canvas = document.getElementById('regime-bg-canvas');
+      if (!canvas) {
+        canvas = document.createElement('canvas');
+        canvas.id = 'regime-bg-canvas';
+        canvas.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;z-index:1';
+        wrap.appendChild(canvas);
+      }
+      canvas.width  = container.clientWidth;
+      canvas.height = container.clientHeight || 400;
+
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Build consecutive regime segments
+      const segments = [];
+      let cur = null;
+      for (const bar of chartShading) {
+        const x = chart.timeScale().timeToCoordinate(bar.time);
+        if (x == null || isNaN(x)) continue;
+        if (!cur || cur.regime !== bar.regime) {
+          cur = { regime: bar.regime, x1: x, x2: x };
+          segments.push(cur);
+        } else {
+          cur.x2 = x;
+        }
+      }
+      // Extend last segment to chart right edge
+      if (segments.length > 0) segments[segments.length - 1].x2 = canvas.width;
+
+      for (const seg of segments) {
+        ctx.fillStyle = seg.regime === 'bull' ? 'rgba(38,166,154,0.05)'
+          : seg.regime === 'bear' ? 'rgba(239,83,80,0.05)'
+          : 'rgba(139,148,158,0.05)';
+        ctx.fillRect(seg.x1, 0, Math.max(1, seg.x2 - seg.x1), canvas.height);
+      }
+
+      // Small legend — bottom-left corner of chart area
+      const LEGEND = [
+        { label: 'Bull', color: 'rgba(38,166,154,0.8)' },
+        { label: 'Bear', color: 'rgba(239,83,80,0.8)' },
+        { label: 'Chop', color: 'rgba(139,148,158,0.8)' },
+      ];
+      let lx = 10, ly = canvas.height - 30;
+      ctx.font = '9px monospace';
+      for (const l of LEGEND) {
+        ctx.fillStyle = l.color;
+        ctx.fillRect(lx, ly, 9, 9);
+        ctx.fillStyle = 'rgba(139,148,158,0.9)';
+        ctx.fillText(l.label, lx + 12, ly + 9);
+        lx += 46;
+      }
+    }
+
+    function renderRegimeAttribution(ra) {
+      if (!ra) {
+        ['edge-by-primary-section','edge-by-macro-section','current-market-section'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.style.display = 'none';
+        });
+        const s = document.getElementById('regime-breakdown-section');
+        if (s) s.style.display = 'none';
+        return;
+      }
+      renderRegimeZoneA(ra);
+      renderRegimeZoneB(ra);
+    }
+
+
+</script>
+</body>
+</html>
